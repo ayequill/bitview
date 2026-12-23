@@ -66,7 +66,7 @@ public final class ResolvedTheme: Sendable, Equatable {
         }
 
         var page = tokens.page
-        page.gutterMin = scale.space(page.gutterMin)
+        page.gutterMin = scale.space(theme.gutter ?? page.gutterMin)
 
         id = theme.id
         name = theme.name

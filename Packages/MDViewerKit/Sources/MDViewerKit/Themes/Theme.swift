@@ -31,12 +31,14 @@ public struct Theme: Sendable, Equatable, Identifiable {
     /// Things in a custom theme file that were ignored or replaced, without stopping the theme working.
     public let warnings: [String]
     /// Column width at the default text size.
-    public let columnWidth: CGFloat
+    public private(set) var columnWidth: CGFloat
+    /// Room beside the column at the default text size, when not `page.gutterMin`.
+    private(set) var gutter: CGFloat?
 
     /// One entry per `TextRole`, at the default text size.
     let typography: [TextStyleTokens]
     let sources: [FontSource]
-    let palettes: Palettes
+    private(set) var palettes: Palettes
 
     struct Palettes: Sendable, Equatable {
         var light, dark, lightHighContrast, darkHighContrast: Palette
@@ -49,6 +51,34 @@ public struct Theme: Sendable, Equatable, Identifiable {
         case (.light, true): palettes.lightHighContrast
         case (.dark, true): palettes.darkHighContrast
         }
+    }
+
+    /// The same theme for output that is not the window: the PDF's colours and
+    /// column, Quick Look's margins. A replaced role takes a fixed colour or
+    /// another role's.
+    public func adjusted(
+        colors overrides: [ColorRole: PDFTokens.ColorReference] = [:],
+        columnWidth: CGFloat? = nil,
+        gutter: CGFloat? = nil
+    ) -> Theme {
+        var theme = self
+        theme.columnWidth = columnWidth ?? self.columnWidth
+        theme.gutter = gutter ?? self.gutter
+        guard !overrides.isEmpty else { return theme }
+        func replaced(_ palette: Palette) -> Palette {
+            Palette(ColorRole.allCases.map { role in
+                switch overrides[role] {
+                case .value(let rgb): rgb
+                case .role(let other): palette.rgb(other)
+                case nil: palette.rgb(role)
+                }
+            })
+        }
+        theme.palettes = Palettes(
+            light: replaced(palettes.light), dark: replaced(palettes.dark),
+            lightHighContrast: replaced(palettes.lightHighContrast),
+            darkHighContrast: replaced(palettes.darkHighContrast))
+        return theme
     }
 
     /// Makes every font and size for one appearance and text size. Keep the result;
