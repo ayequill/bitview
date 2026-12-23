@@ -104,7 +104,7 @@ components:
 
 # Design System: MD Viewer
 
-The frontmatter holds the default theme, Board. `docs/design/tokens.json` holds every value for all four themes in both appearances and is what the app is built from. `docs/design/spec.md` describes each surface and state.
+The frontmatter holds the default theme, Board. `Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json` holds every value for all four themes in both appearances and is what the app is built from. `docs/design/spec.md` describes each surface and state.
 
 ## Overview
 

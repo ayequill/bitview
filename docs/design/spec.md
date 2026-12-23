@@ -1,6 +1,6 @@
 # MD Viewer design spec
 
-What each surface does and how it is laid out. Values come from `tokens.json`; where this file repeats one, `tokens.json` wins. Sizes are points at text size 17. Token names are written like `blocks.codeBlock.outset`.
+What each surface does and how it is laid out. Values come from [`tokens.json`](../../Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json); where this file repeats one, `tokens.json` wins. Sizes are points at text size 17. Token names are written like `blocks.codeBlock.outset`.
 
 Contents: [Document window](#1-document-window) · [Editing](#2-editing) · [Markdown elements](#3-markdown-elements) · [Sidebars](#4-sidebars) · [Find](#5-find) · [Focus and typewriter](#6-focus-and-typewriter-modes) · [Themes and text size](#7-themes-and-text-size) · [Export and print](#8-export-and-print) · [File states](#9-file-states) · [Quick Look](#10-quick-look) · [Settings and help](#11-settings-and-help) · [Menus](#12-menus-and-shortcuts) · [Motion](#13-motion) · [Accessibility](#14-accessibility) · [Icon](#15-icon)
 

@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "MDViewerKit", targets: ["MDViewerKit"]),
     ],
     targets: [
-        .target(name: "MDViewerKit"),
+        .target(name: "MDViewerKit", resources: [.process("Themes/Resources")]),
         .testTarget(name: "MDViewerKitTests", dependencies: ["MDViewerKit"]),
     ]
 )
