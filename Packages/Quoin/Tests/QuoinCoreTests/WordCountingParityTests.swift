@@ -41,7 +41,7 @@ final class WordCountingParityTests: XCTestCase {
     func testFallbackAgreesWithByWordsOnRealProse() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/renderer/01-headings-and-paragraphs.md")
+            .appendingPathComponent("Fixtures/renderer/01-headings.md")
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             throw XCTSkip("fixture moved")
         }

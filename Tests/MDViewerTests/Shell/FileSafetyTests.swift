@@ -21,6 +21,15 @@ private final class CloseAnswer: NSObject {
     }
 }
 
+/// Receives AppKit's "all documents closed" answer.
+private final class CloseAll: NSObject {
+    var closed: Bool?
+
+    @objc func controller(_ controller: NSDocumentController, didCloseAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        closed = didCloseAll
+    }
+}
+
 /// Presses a button of the sheet on `window`; false when there is no such button.
 @MainActor
 private func press(_ title: String, on window: NSWindow?) async throws -> Bool {
@@ -34,10 +43,11 @@ private func press(_ title: String, on window: NSWindow?) async throws -> Bool {
     return true
 }
 
-/// A repository file: its permissions allow writing, the sandbox does not.
+/// A file in the test bundle: its permissions allow writing, the sandbox does not. Suites run
+/// side by side, so each opens a different one.
 @MainActor
 private func openRefused() async throws -> (MarkdownDocument, DocumentWindowController, URL) {
-    let url = URL(filePath: #filePath).appending(path: "../../../../Fixtures/sample/sample.md").standardizedFileURL
+    let url = Fixture.url("roundtrip/setext-headings.md")
     try #require(access(url.path, W_OK) != 0 && errno == EPERM, "the sandbox must refuse this write")
     let (document, controller) = try openWithWindow(url)
     controller.showWindow(nil)
@@ -248,5 +258,24 @@ struct FileSafetyTests {
         controller.imageAccessGranted()
         document.undoManager?.undo()
         #expect(document.textStorage.string == "before\n")
+    }
+
+    /// Quitting ends the test host, so this goes through AppKit's own close of every
+    /// document, which autosaves the way quitting does.
+    @Test func closingAllDocumentsStraightAfterTypingSaves() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let (document, controller, url) = try open("one\n", in: folder)
+        NSDocumentController.shared.addDocument(document)
+        try await type("typed", in: controller)
+
+        let answer = CloseAll()
+        NSDocumentController.shared.closeAllDocuments(
+            withDelegate: answer, didCloseAllSelector: #selector(CloseAll.controller(_:didCloseAll:contextInfo:)),
+            contextInfo: nil)
+        try await Task.sleep(for: .seconds(1))
+
+        #expect(answer.closed == true)
+        #expect(try contents(of: url) == "one\ntyped")
     }
 }

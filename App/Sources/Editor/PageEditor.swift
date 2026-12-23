@@ -64,6 +64,11 @@ protocol PageEditor: NSViewController {
     /// Writes input method text that is still being composed, registered like typing. Call
     /// before comparing, replacing or closing. True when there was any.
     @discardableResult func commitPendingText() -> Bool
+    /// The source as it is now, with any input method text still being composed. Reading it
+    /// commits nothing. Complete even while only the top of a large document is on the page.
+    var currentSource: String { get }
+    /// Whether `currentSource` has any text, without building it.
+    var hasSource: Bool { get }
     /// Draws the page again so that images can be read, keeping text and undo history.
     func reloadImages()
     /// Follows Save As, moves and renames.

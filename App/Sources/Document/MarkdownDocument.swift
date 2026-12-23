@@ -32,6 +32,7 @@ final class MarkdownDocument: NSDocument {
     private var diskData: Data?
     private var dataBeingSaved: Data?
     private var watcher: FileWatcher?
+    private var folderWatcher: TreeWatcher?
     private var pendingCheck: Task<Void, Never>?
     private var updatedNotice: Task<Void, Never>?
 
@@ -155,6 +156,13 @@ final class MarkdownDocument: NSDocument {
         stateDidChange()
     }
 
+    /// The one place the edited state is cleared. The typing run ends with it, so that the next
+    /// keystroke starts an undo step, which is what marks the document edited again.
+    private func markSaved() {
+        pageController?.editor.endTypingRun()
+        updateChangeCount(.changeCleared)
+    }
+
     // MARK: Reading
 
     // AppKit calls this on the main thread: concurrent reading is off (the default).
@@ -190,6 +198,12 @@ final class MarkdownDocument: NSDocument {
         watcher = fileURL.flatMap { url in
             FileWatcher(url) { [weak self] current in self?.scheduleDiskCheck(movedTo: current) }
         }
+        // Renaming a folder above the file moves it without touching the file itself.
+        folderWatcher = fileURL.flatMap { url in
+            TreeWatcher(url.deletingLastPathComponent(), onlyItsOwnMoves: true) { [weak self] in
+                self?.scheduleDiskCheck(movedTo: nil)
+            }
+        }
     }
 
     private func scheduleDiskCheck(movedTo: URL?) {
@@ -220,6 +234,7 @@ final class MarkdownDocument: NSDocument {
     /// is unsaved, otherwise ask. Never writes.
     func checkDisk(movedTo: URL? = nil) {
         guard var url = fileURL else { return }
+        let movedTo = movedTo ?? watcher?.currentURL
         let manager = FileManager.default
         if Self.isInTrash(url) {
             markDeleted()
@@ -239,7 +254,7 @@ final class MarkdownDocument: NSDocument {
         if disk == diskData {
             if problem == .changedOnDisk { problem = nil }
             fileModificationDate = modified
-            if reappeared, file.data(for: textStorage.string) == disk { updateChangeCount(.changeCleared) }
+            if reappeared, file.data(for: textStorage.string) == disk { markSaved() }
             return
         }
         commitPendingText()
@@ -248,7 +263,7 @@ final class MarkdownDocument: NSDocument {
             diskData = disk
             fileModificationDate = modified
             problem = nil
-            updateChangeCount(.changeCleared)
+            markSaved()
         } else if current == diskData, let newFile = try? MarkdownFile(data: disk) {
             // Earlier undo steps describe text that is gone.
             undoManager?.removeAllActions()
@@ -285,7 +300,7 @@ final class MarkdownDocument: NSDocument {
         fileModificationDate = modified
         problem = nil
         saveFailed = false
-        updateChangeCount(.changeCleared)
+        markSaved()
     }
 
     private func flashUpdated() {
@@ -460,7 +475,7 @@ final class MarkdownDocument: NSDocument {
         save(to: fileURL, ofType: fileType, for: .saveOperation) { [weak self] error in
             MainActor.assumeIsolated {
                 self?.present(saveError: error)
-                if error == nil { self?.updateChangeCount(.changeCleared) }
+                if error == nil { self?.markSaved() }
                 completion?(error == nil)
             }
         }
@@ -512,7 +527,7 @@ final class MarkdownDocument: NSDocument {
                     }
                 }
             case .alertThirdButtonReturn:
-                updateChangeCount(.changeCleared)
+                markSaved()
                 answer(true)
             default:
                 answer(false)
@@ -527,6 +542,7 @@ final class MarkdownDocument: NSDocument {
 
     override func close() {
         watcher = nil
+        folderWatcher = nil
         pendingCheck?.cancel()
         updatedNotice?.cancel()
         super.close()

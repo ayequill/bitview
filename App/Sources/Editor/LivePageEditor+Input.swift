@@ -107,7 +107,8 @@ extension LivePageEditor {
     }
 
     private func toggleTask(atCharacter index: Int) {
-        commitPendingText()
+        // Writing composed text in moves what follows it, so `index` would be stale.
+        if commitPendingText() { return }
         guard content?.isEditable == true, let page,
               let marker = renderer?.taskMarkerRange(at: index, in: page, document: document)
         else { return }
@@ -182,7 +183,12 @@ extension LivePageEditor {
             }.item)
         }
         if block(at: sourceOffset(ofCharacter: index))?.kind.isCode == true {
-            items.append(MenuAction("Copy Code") { [weak self] in _ = self?.textView.copyCode(at: index) }.item)
+            let session = session, revision = session.revision
+            items.append(MenuAction("Copy Code") { [weak self] in
+                // The file can be reloaded while the menu is open.
+                guard let self, self.session === session, session.revision == revision else { return }
+                _ = textView.copyCode(at: index)
+            }.item)
         }
         guard !items.isEmpty else { return }
         items.append(.separator())

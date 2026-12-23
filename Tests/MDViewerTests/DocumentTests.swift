@@ -3,24 +3,21 @@ import MDViewerKit
 import Testing
 @testable import MDViewer
 
-private let fixtures = URL(filePath: #filePath)
-    .appending(path: "../../../Fixtures")
-    .standardizedFileURL
-
 private let markdownType = "net.daringfireball.markdown"
-
-private let corpus: [String] = ((try? FileManager.default.contentsOfDirectory(
-    atPath: fixtures.appending(path: "roundtrip").path
-)) ?? []).filter { $0.hasSuffix(".md") }.sorted()
 
 @MainActor
 struct DocumentTests {
     /// Goes through the real document and its text storage, not only the decoder.
-    @Test(arguments: corpus)
+    @Test(arguments: Fixture.roundTripNames)
     func savingUneditedDocumentKeepsBytes(name: String) throws {
-        let url = fixtures.appending(path: "roundtrip/\(name)")
+        let url = Fixture.url("roundtrip/\(name)")
         let document = try MarkdownDocument(contentsOf: url, ofType: markdownType)
         #expect(try document.data(ofType: markdownType) == Data(contentsOf: url))
+    }
+
+    /// Without this, a bundle that lost the fixtures would pass the test above with no cases.
+    @Test func fixturesAreInTheTestBundle() {
+        #expect(Fixture.roundTripNames.count >= 16)
     }
 
     @Test func openingUndecodableFileFailsAndLeavesItUntouched() throws {

@@ -16,10 +16,13 @@ Mockups: `reading-*`, `narrow-light`.
 |---|---|---|---|
 | Leading | Folder sidebar | `sidebar.leading` | Show Folder / Hide Folder |
 | Leading | Title and subtitle | | system behaviour, including the proxy icon and rename menu |
+| Trailing | Copy Document (split item: a click copies Markdown, the arrow offers Copy as Markdown and Copy as Plain Text) | `square.on.square` | Copy Document |
 | Trailing | View options | `textformat` | View Options |
 | Trailing | Outline | `list.bullet.indent` | Show Outline / Hide Outline |
 
-View options and Outline share one toolbar group. There is no other interface while reading: no status bar, word count or formatting bar.
+Copy Document stands on its own before View options and Outline, which share one toolbar group. There is no other interface while reading: no status bar, word count or formatting bar.
+
+**Copy Document** puts the whole document on the pasteboard as plain text only, including unsaved edits and input method text still being composed, and changes nothing in the document or on the page. Markdown is the exact source. Plain text is what a reader sees, without marks: blocks separated by blank lines, `•` or numbers for lists, `☐` `☑` for tasks, tabs between table cells, code, math, diagrams, front matter and HTML as their source, links as their text, images as their alt text, footnotes at the end. Afterwards the symbol is `checkmark` for 1.2 seconds and VoiceOver announces `Copied as Markdown` or `Copied as Plain Text`. Disabled while the document is empty.
 
 **Subtitle.** Empty when there is nothing to say. Otherwise one of: `Edited`, `Edited, not saved` (a save failed or needs permission), `Updated just now` (section 9), `Locked`.
 
@@ -386,7 +389,7 @@ Standard macOS items keep their standard names, places and shortcuts. ◦ marks 
 |---|---|
 | **MD Viewer** | About ◦ · Settings… ⌘, · Services ◦ · Hide ⌘H ◦ · Hide Others ⌥⌘H ◦ · Quit ⌘Q ◦ |
 | **File** | New ⌘N · Open… ⌘O · Open Folder… ⇧⌘O · Open Recent ◦ — Close ⌘W ◦ · Save… ⌘S ◦ · Duplicate ⇧⌘S ◦ · Rename… ◦ · Move To… ◦ · Revert To ◦ — Export as PDF… ⇧⌘E · Export as HTML… ⌥⇧⌘E — Share… ◦ · Show in Finder — Page Setup… ⇧⌘P ◦ · Print… ⌘P ◦ |
-| **Edit** | Undo ⌘Z ◦ · Redo ⇧⌘Z ◦ — Cut ⌘X ◦ · Copy ⌘C ◦ · Paste ⌘V ◦ · Delete ◦ · Select All ⌘A ◦ — Find ▸ Find… ⌘F · Find and Replace… ⌥⌘F · Find Next ⌘G · Find Previous ⇧⌘G · Use Selection for Find ⌘E · Jump to Selection ⌘J — Spelling and Grammar ◦ · Substitutions ◦ · Speech ◦ |
+| **Edit** | Undo ⌘Z ◦ · Redo ⇧⌘Z ◦ — Cut ⌘X ◦ · Copy ⌘C ◦ · Paste ⌘V ◦ · Delete ◦ · Select All ⌘A ◦ — Copy Document as Markdown ⌥⇧⌘C · Copy Document as Plain Text — Find ▸ Find… ⌘F · Find and Replace… ⌥⌘F · Find Next ⌘G · Find Previous ⇧⌘G · Use Selection for Find ⌘E · Jump to Selection ⌘J — Spelling and Grammar ◦ · Substitutions ◦ · Speech ◦ |
 | **Format** | Body ⌥⌘0 · Heading 1 to Heading 6 ⌥⌘1 to ⌥⌘6 — Bold ⌘B · Italic ⌘I · Strikethrough ⇧⌘X · Inline Code ⌃⌘C · Link ⌘K · Open Link ⌥⌘↩ — Bulleted List ⇧⌘8 · Numbered List ⇧⌘7 · Task List ⇧⌘9 · Check or Uncheck Task ⌘↩ · Quote ⌥⌘' · Code Block ⌥⌘K — Insert ▸ Table · Image… · Formula · Rule |
 | **View** | Show Folder ⌃⌘S · Show Outline ⌃⌘O — Theme ▸ the themes, then Show Themes Folder · Appearance ▸ System · Light · Dark — Actual Size ⌘0 · Zoom In ⌘+ · Zoom Out ⌘− — Focus Mode ⇧⌘F · Typewriter Mode ⌥⇧⌘F — Next Heading ⌃⌘↓ · Previous Heading ⌃⌘↑ — Enter Full Screen ◦ |
 | **Window** | standard ◦ |

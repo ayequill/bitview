@@ -33,23 +33,64 @@ find                           MDViewerTests/LiveEditingTests/findLocatesTextInR
 light-and-dark                 MDViewerTests/AppearanceTests/followsSystemAppearance
 outline-sidebar                MDViewerTests/SidebarTests/outlineListsHeadingsAndJumps
 folder-sidebar                 MDViewerTests/SidebarTests/folderListsAndOpensMarkdownFiles
-syntax-highlighting            MDViewerKitTests/SyntaxHighlightingTests/highlightsCode
+syntax-highlighting            QuoinRenderTests/SyntaxHighlightingTests/highlightsCode
 pdf-export                     MDViewerTests/ExportTests/exportsPDF
 html-export                    MDViewerTests/HTMLExportTests/exportsHTML
+copy-document                  MDViewerTests/CopyDocumentTests/copiesPlainTextAsAReaderSeesIt
 focus-mode                     MDViewerTests/WritingModeTests/focusModeDimsOtherBlocks
 typewriter-mode                MDViewerTests/WritingModeTests/typewriterModeKeepsCaretLineCentred
 quick-look-preview             MDViewerTests/QuickLookPreviewTests/previewRendersMarkdown
-custom-themes                  MDViewerKitTests/ThemeTests/loadsCustomTheme
+custom-themes                  MDViewerKitTests/CustomThemeTests/harbourResolvesExactly
+custom-themes-applied          MDViewerTests/CustomThemeApplicationTests/testChosenThemeColoursTheOpenPage
 
 # Math and diagrams
-math                           MDViewerKitTests/MathTests/rendersInlineAndBlockMath
-mermaid-flowchart              MDViewerKitTests/MermaidTests/rendersFlowchart
-mermaid-sequence               MDViewerKitTests/MermaidTests/rendersSequenceDiagram
-mermaid-class                  MDViewerKitTests/MermaidTests/rendersClassDiagram
-mermaid-state                  MDViewerKitTests/MermaidTests/rendersStateDiagram
-mermaid-er                     MDViewerKitTests/MermaidTests/rendersERDiagram
+math                           QuoinRenderTests/MathTests/rendersInlineAndBlockMath
+mermaid-flowchart              QuoinRenderTests/MermaidTests/rendersFlowchart
+mermaid-sequence               QuoinRenderTests/MermaidTests/rendersSequenceDiagram
+mermaid-class                  QuoinRenderTests/MermaidTests/rendersClassDiagram
+mermaid-state                  QuoinRenderTests/MermaidTests/rendersStateDiagram
+mermaid-er                     QuoinRenderTests/MermaidTests/rendersERDiagram
 
 # Performance (each of these prints its PERF line)
 open-1mb                       MDViewerTests/PerformanceTests/testOpenOneMegabyte
 keystroke-p95                  MDViewerTests/PerformanceTests/testKeystrokeP95
 scroll-p95                     MDViewerTests/PerformanceTests/testScrollStepP95
+
+# Incremental parsing and the cost of a keystroke
+incremental-equals-full-parse  QuoinCoreTests/IncrementalParseTests/testRandomEditsMatchAFullParse
+incremental-equals-full-list   QuoinCoreTests/IncrementalParseTests/testRandomEditsInALongListMatchAFullParse
+keystroke-work-is-constant     QuoinCoreTests/KeystrokeWorkTests/testWorkPerKeystrokeDoesNotGrowWithTheDocument
+
+# Data loss: one line per test
+data-safety:typing-after-a-mid-word-save-is-still-unsaved MDViewerTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
+data-safety:reload-that-only-changes-accent-form-keeps-storage-in-step MDViewerTests/DataSafetyTests/reloadThatOnlyChangesAccentFormKeepsStorageInStep
+data-safety:replace-all-writes-composed-text-first MDViewerTests/DataSafetyTests/replaceAllWritesComposedTextFirst
+data-safety:undo-throws-composed-text-away-and-stays-undoable MDViewerTests/DataSafetyTests/undoThrowsComposedTextAwayAndStaysUndoable
+data-safety:committing-pending-text-marks-the-document-edited MDViewerTests/DataSafetyTests/committingPendingTextMarksTheDocumentEdited
+data-safety:reloading-images-keeps-undo MDViewerTests/DataSafetyTests/reloadingImagesKeepsUndo
+data-safety:export-waits-for-the-whole-of-a-large-file MDViewerTests/DataSafetyTests/exportWaitsForTheWholeOfALargeFile
+data-safety:searching-leaves-the-document-alone MDViewerTests/DataSafetyTests/searchingLeavesTheDocumentAlone
+text-fault:turning-code-block-off-keeps-the-code MDViewerTests/TextFaultTests/turningCodeBlockOffKeepsTheCode
+text-fault:replace-all-keeps-the-endings-between-hits MDViewerTests/TextFaultTests/replaceAllKeepsTheEndingsBetweenHits
+text-fault:multi-line-commands-keep-each-lines-ending MDViewerTests/TextFaultTests/multiLineCommandsKeepEachLinesEnding
+text-fault:nested-tab-keeps-each-lines-ending MDViewerTests/TextFaultTests/nestedTabKeepsEachLinesEnding
+text-fault:dragged-text-keeps-its-endings MDViewerTests/TextFaultTests/draggedTextKeepsItsEndings
+text-fault:shift-tab-outdents-tab-indented-items MDViewerTests/TextFaultTests/shiftTabOutdentsTabIndentedItems
+text-fault:return-on-an-empty-tab-indented-item-outdents-it MDViewerTests/TextFaultTests/returnOnAnEmptyTabIndentedItemOutdentsIt
+text-fault:inline-formats-combine MDViewerTests/TextFaultTests/inlineFormatsCombine
+text-fault:nul-characters-never-reach-the-file MDViewerTests/TextFaultTests/nulCharactersNeverReachTheFile
+text-fault:hidden-characters-have-nothing-to-show MDViewerTests/TextFaultTests/hiddenCharactersHaveNothingToShow
+text-fault:upper-case-across-blocks-leaves-the-marks MDViewerTests/TextFaultTests/upperCaseAcrossBlocksLeavesTheMarks
+text-fault:services-cannot-write-rendered-text-over-source MDViewerTests/TextFaultTests/servicesCannotWriteRenderedTextOverSource
+text-fault:upper-case-keeps-each-lines-ending MDViewerTests/TextFaultTests/upperCaseKeepsEachLinesEnding
+file-safety:typing-after-a-mid-word-save-is-still-unsaved MDViewerTests/FileSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
+file-safety:undo-after-use-version-on-disk-stays-unsaved MDViewerTests/FileSafetyTests/undoAfterUseVersionOnDiskStaysUnsaved
+file-safety:the-copy-of-a-deleted-file-is-not-dropped-silently MDViewerTests/FileSafetyTests/theCopyOfADeletedFileIsNotDroppedSilently
+file-safety:closing-before-access-is-given-asks-and-cancelling-answers MDViewerTests/FileSafetyTests/closingBeforeAccessIsGivenAsksAndCancellingAnswers
+file-safety:quitting-with-a-blocked-document-asks MDViewerTests/FileSafetyTests/quittingWithABlockedDocumentAsks
+file-safety:autosave-never-writes-into-the-trash MDViewerTests/FileSafetyTests/autosaveNeverWritesIntoTheTrash
+file-safety:a-file-that-cannot-be-read-at-save-is-not-overwritten MDViewerTests/FileSafetyTests/aFileThatCannotBeReadAtSaveIsNotOverwritten
+file-safety:keep-mine-still-works-where-versions-cannot-be-kept MDViewerTests/FileSafetyTests/keepMineStillWorksWhereVersionsCannotBeKept
+file-safety:the-wrong-folder-is-not-remembered MDViewerTests/FileSafetyTests/theWrongFolderIsNotRemembered
+file-safety:text-still-being-composed-is-not-replaced-by-a-reload MDViewerTests/FileSafetyTests/textStillBeingComposedIsNotReplacedByAReload
+file-safety:allowing-image-access-keeps-undo MDViewerTests/FileSafetyTests/allowingImageAccessKeepsUndo

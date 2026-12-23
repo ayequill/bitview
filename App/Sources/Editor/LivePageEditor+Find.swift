@@ -144,6 +144,7 @@ extension LivePageEditor {
 
     /// Done or Esc: the current hit becomes the selection, which makes its block active.
     func finishFinding() {
+        updateStaleMatches()
         let hit = find.current.map { find.matches[$0] }
         closeFindBar()
         takeFocus()
@@ -204,6 +205,11 @@ extension LivePageEditor {
         decorate()
     }
 
+    /// Hits are offsets into the text they were found in; after it changes they are found again.
+    private func updateStaleMatches() {
+        if find.revision != session.revision { refreshFind() }
+    }
+
     private func showCount() {
         let text = find.query.isEmpty ? "" : find.current.map { "\($0 + 1) of \(find.matches.count)" } ?? "Not found"
         find.bar?.show(count: text)
@@ -211,6 +217,7 @@ extension LivePageEditor {
 
     func findNext(forward: Bool) {
         guard find.bar != nil else { return openFindBar(replacing: false) }
+        updateStaleMatches()
         guard let current = find.current, !find.matches.isEmpty else { return }
         let next = current + (forward ? 1 : -1)
         find.current = (next + find.matches.count) % find.matches.count
@@ -261,13 +268,18 @@ extension LivePageEditor {
     func pageRange(of match: NSRange) -> NSRange? {
         guard let page, let storage = textView.textStorage, let content else { return nil }
         let source = document.source
+        // A hit found in other text, or past the part of a large file that has loaded, has no
+        // place here. Asking a string for it would raise, and that stops the app.
+        guard find.revision == session.revision, NSMaxRange(match) <= source.utf16.count,
+              NSMaxRange(match) <= content.text.length
+        else { return nil }
         let start = source.utf8Offset(utf16: match.location)
         let end = source.utf8Offset(utf16: NSMaxRange(match))
         let from = character(ofSource: start)
         let to = character(ofSource: end)
         if let editable = page.activeEditableRange, let unit = page.activeUnit,
            start >= unit.range.offset, end <= unit.range.upperBound {
-            return NSRange(location: from, length: min(to, NSMaxRange(editable)) - from)
+            return NSRange(location: from, length: max(0, min(to, NSMaxRange(editable)) - from))
         }
         if let link = SourceLinks.links(on: start, in: source).first(where: { $0.address?.contains(start) ?? false }) {
             let label = character(ofSource: link.label.offset)
@@ -325,6 +337,7 @@ extension LivePageEditor {
     @objc private func replaceCurrent(_ sender: Any?) {
         // Composed text moves the hits, so it goes in first.
         commitPendingText()
+        updateStaleMatches()
         guard let current = find.current, let bar = find.bar else { return }
         let match = find.matches[current]
         let source = document.source
@@ -340,6 +353,7 @@ extension LivePageEditor {
     /// One undo step for every hit.
     @objc private func replaceAll(_ sender: Any?) {
         commitPendingText()
+        updateStaleMatches()
         guard let bar = find.bar, let first = find.matches.first, let last = find.matches.last, let content else { return }
         let text = content.text.string as NSString
         // Only the new text takes the file's line ending; what lies between hits stays as it is.

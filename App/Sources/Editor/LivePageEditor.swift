@@ -225,6 +225,8 @@ final class LivePageEditor: NSViewController, PageEditor {
             hold(top, at: y)
         }
         updateOutline()
+        // Hits searched for while only the top was here are found again in the whole.
+        refreshFind()
     }
 
     /// Waits until the whole document is on the page.
@@ -299,6 +301,18 @@ final class LivePageEditor: NSViewController, PageEditor {
         return true
     }
 
+    var hasSource: Bool { textView.isComposing || (content?.text.length ?? 0) > 0 }
+
+    var currentSource: String {
+        var source = content?.text.string ?? ""
+        // Marked text is only in the view; it goes where the caret is in the source.
+        guard textView.isComposing, textView.hasMarkedText() else { return source }
+        let marked = (textView.string as NSString).substring(with: textView.markedRange())
+        source.makeContiguousUTF8()
+        source.insert(contentsOf: marked, at: source.utf8.index(source.utf8.startIndex, offsetBy: head))
+        return source
+    }
+
     func reloadImages() {
         guard page != nil, loading == nil else { return }
         commitPendingText()
@@ -371,6 +385,8 @@ final class LivePageEditor: NSViewController, PageEditor {
 
     func apply(_ theme: ResolvedTheme) {
         guard theme != textView.theme else { return }
+        // The page is rebuilt below, which marked text in the view would block.
+        commitPendingText()
         let top = page == nil ? nil : topSourceOffset()
         let y = top.flatMap { screenY(ofSource: $0) }
         textView.apply(theme)
@@ -584,9 +600,12 @@ final class LivePageEditor: NSViewController, PageEditor {
             layout.textViewportLayoutController.layoutViewport()
         }
         guard let rect = lineRect(at: character(ofSource: offset)) else { return }
+        let session = session, revision = session.revision
         animateScroll(toY: rect.minY - screenY, duration: duration, within: limit) { [weak self] in
-            // The viewport is laid out now; correct what was estimated.
-            self?.hold(offset, at: screenY)
+            // The viewport is laid out now; correct what was estimated. Not if the text has
+            // changed meanwhile, when `offset` means another place.
+            guard let self, self.session === session, session.revision == revision else { return }
+            hold(offset, at: screenY)
         }
     }
 
@@ -945,8 +964,10 @@ final class LivePageEditor: NSViewController, PageEditor {
 
     func export(_ format: PageExport, to url: URL) async throws -> [String] {
         // The whole text, even if asked for while the page still shows only its top.
+        let asked = content?.text
         await waitUntilLoaded()
-        guard let content else { throw CocoaError(.featureUnsupported) }
+        // Another file may have taken the window while this one was loading.
+        guard let content, content.text === asked else { throw CancellationError() }
         commitPendingText()
         return try await DocumentExport.export(
             format, text: content.text.string, folder: documentFolder, to: url, window: view.window)

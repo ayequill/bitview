@@ -5,9 +5,7 @@ import QuoinRender
 import Testing
 @testable import MDViewer
 
-private let sampleFolder = URL(filePath: #filePath)
-    .appending(path: "../../../../Fixtures/sample")
-    .standardizedFileURL
+private let sampleFolder = Fixture.url("sample")
 
 /// A4, so the page breaks do not depend on the machine's region.
 private let paper = CGSize(width: 595, height: 842)

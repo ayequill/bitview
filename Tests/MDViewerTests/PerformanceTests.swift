@@ -18,7 +18,7 @@ final class PerformanceTests: XCTestCase {
     }
 
     private func large() throws -> URL {
-        let fixture = URL(filePath: #filePath).appending(path: "../../../Fixtures/generated/large.md").standardizedFileURL
+        let fixture = Fixture.url("generated/large.md")
         folder = try TemporaryFolder()
         let url = folder.url.appending(path: "large.md")
         try Data(contentsOf: fixture).write(to: url)
@@ -66,12 +66,28 @@ final class PerformanceTests: XCTestCase {
         report(metric, (percentile95(times.map(\.wall)), percentile95(times.map(\.cpu))))
     }
 
-    func testOpenOneMegabyte() throws {
+    func testOpenOneMegabyte() async throws {
         let url = try large()
-        var editor: LivePageEditor?
-        let time = try milliseconds { editor = try openOnScreen(url) }
-        XCTAssertGreaterThan(editor?.textView.string.utf16.count ?? 0, 1000)
-        report("open_1mb", time)
+        let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        var opened: LivePageEditor?
+        let firstScreen = try milliseconds { opened = try openOnScreen(url) }
+        let editor = try XCTUnwrap(opened)
+        XCTAssertGreaterThan(editor.textView.string.utf16.count, 1000)
+        report("open_1mb", firstScreen)
+        // The first screen is not the whole load: also report when all of it can be edited.
+        await editor.waitUntilLoaded()
+        draw(try XCTUnwrap(editor.view.window))
+        print(String(format: "PERF open_1mb_editable %.2f", Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1_000_000))
+        // All of it is there, and its very end takes typing.
+        let file = try String(contentsOf: url, encoding: .utf8)
+        let end = file.utf8.count
+        XCTAssertEqual(editor.document.source.utf8.count, end)
+        XCTAssertGreaterThan(editor.textView.string.utf16.count, file.utf16.count / 2)
+        editor.edit(anchor: end, head: end)
+        XCTAssertTrue(editor.isEditing)
+        editor.textView.insertText("z", replacementRange: editor.textView.selectedRange())
+        XCTAssertEqual(open?.document.textStorage.string.utf8.count, end + 1)
+        XCTAssertEqual(open?.document.textStorage.string.last, "z")
     }
 
     private func loaded(_ url: URL) async throws -> LivePageEditor {

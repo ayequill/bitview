@@ -7,11 +7,20 @@ enum Preferences {
     /// Posted when a mode or the spelling setting changes.
     static let didChangeNotification = Notification.Name("MDViewerPreferencesDidChange")
 
-    static let defaults = UserDefaults.standard
+    /// The tests run inside the app; what they remember must not be the user's.
+    static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    static let defaults: UserDefaults = {
+        let suite = "com.ayequill.mdviewer.tests"
+        guard isHostingTests, let defaults = UserDefaults(suiteName: suite) else { return .standard }
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }()
 
     static let themes = ThemeStore(
         defaults: defaults,
-        themesFolder: URL.applicationSupportDirectory.appending(path: "MD Viewer/Themes", directoryHint: .isDirectory))
+        themesFolder: (isHostingTests ? URL.temporaryDirectory : URL.applicationSupportDirectory)
+            .appending(path: "MD Viewer/Themes", directoryHint: .isDirectory))
 
     static var focusMode: Bool {
         get { defaults.bool(forKey: "focusMode") }
@@ -55,6 +64,19 @@ enum Preferences {
         if all.count > 500 { all = [:] }
         all[url.path] = location == 0 ? nil : location
         defaults.set(all, forKey: "scrollLocations")
+    }
+
+    /// Each document's window size and position. Kept here rather than with `NSWindow`'s frame
+    /// autosave, which always writes to the app's own defaults.
+    static func windowFrame(for url: URL) -> NSWindow.PersistableFrameDescriptor? {
+        (defaults.dictionary(forKey: "windowFrames") as? [String: String])?[url.path]
+    }
+
+    static func setWindowFrame(_ frame: NSWindow.PersistableFrameDescriptor, for url: URL) {
+        var all = defaults.dictionary(forKey: "windowFrames") as? [String: String] ?? [:]
+        if all.count > 500 { all = [:] }
+        all[url.path] = frame
+        defaults.set(all, forKey: "windowFrames")
     }
 
     /// Applies the light or dark choice to the whole app.

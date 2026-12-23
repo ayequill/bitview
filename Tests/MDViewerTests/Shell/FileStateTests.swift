@@ -137,9 +137,10 @@ struct FileStateTests {
         #expect(controller.page.bar == nil)
     }
 
-    /// A repository file: its permissions allow writing, the sandbox does not.
+    /// A file in the test bundle: its permissions allow writing, the sandbox does not. Suites run
+/// side by side, so each opens a different one.
     @Test func sandboxRefusalKeepsTheTypingAndShowsThePermissionBar() async throws {
-        let url = URL(filePath: #filePath).appending(path: "../../../../Fixtures/sample/sample.md").standardizedFileURL
+        let url = Fixture.url("sample/sample.md")
         try #require(access(url.path, W_OK) != 0 && errno == EPERM, "the sandbox must refuse this write")
         let original = try contents(of: url)
         let (document, controller) = try openWithWindow(url)

@@ -143,7 +143,8 @@ final class DocumentWindowController: NSWindowController {
 
         guard let window else { return }
         if let url = document.fileURL {
-            if !window.isVisible, window.setFrameUsingName(Self.frameName(url)) {
+            if !window.isVisible, let frame = Preferences.windowFrame(for: url) {
+                window.setFrame(from: frame)
                 shouldCascadeWindows = false
                 sizeSidebars()
             }
@@ -217,13 +218,9 @@ final class DocumentWindowController: NSWindowController {
         documentStateDidChange()
     }
 
-    private static func frameName(_ url: URL) -> String {
-        "Document \(url.path)"
-    }
-
     private func rememberPlace() {
         guard let window, let url = markdownDocument?.fileURL else { return }
-        window.saveFrame(usingName: Self.frameName(url))
+        Preferences.setWindowFrame(window.frameDescriptor, for: url)
         Preferences.setScrollLocation(editor.scrollLocation, for: url)
     }
 
@@ -581,6 +578,8 @@ extension DocumentWindowController: NSMenuItemValidation {
             return headingIndex(step: 1) != nil
         case #selector(previousHeading):
             return headingIndex(step: -1) != nil
+        case #selector(copyDocumentAsMarkdown), #selector(copyDocumentAsPlainText):
+            return editor.hasSource
         case #selector(exportPDF), #selector(exportHTML):
             return hasDocument && editor.canExport
         case #selector(showInFinder):
@@ -622,6 +621,7 @@ extension DocumentWindowController: NSWindowDelegate {
 
 private extension NSToolbarItem.Identifier {
     static let folderSidebar = Self("folderSidebar")
+    static let copyDocument = Self("copyDocument")
     static let viewOptions = Self("viewOptions")
     static let outlineSidebar = Self("outlineSidebar")
 }
@@ -629,8 +629,8 @@ private extension NSToolbarItem.Identifier {
 extension DocumentWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // Items before the tracking separator sit in the folder sidebar, at its trailing edge.
-        [.flexibleSpace, .folderSidebar, .sidebarTrackingSeparator, .flexibleSpace, .viewOptions, .outlineSidebar,
-         .inspectorTrackingSeparator]
+        [.flexibleSpace, .folderSidebar, .sidebarTrackingSeparator, .flexibleSpace, .copyDocument, .viewOptions,
+         .outlineSidebar, .inspectorTrackingSeparator]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -641,6 +641,7 @@ extension DocumentWindowController: NSToolbarDelegate {
         _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
+        if identifier == .copyDocument { return CopyDocumentItem(identifier: identifier, target: self) }
         let symbols = Self.metrics.symbols
         let item = NSToolbarItem(itemIdentifier: identifier)
         let (symbol, label, tooltip, action): (String, String, String, Selector)

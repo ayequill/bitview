@@ -68,6 +68,10 @@ enum MainMenu {
             item("Delete", #selector(NSText.delete(_:))),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
             .separator(),
+            item("Copy Document as Markdown", #selector(DocumentWindowController.copyDocumentAsMarkdown), "c",
+                 [.command, .option, .shift]),
+            item("Copy Document as Plain Text", #selector(DocumentWindowController.copyDocumentAsPlainText)),
+            .separator(),
             submenuItem("Find", [
                 findItem("Find…", .showFindInterface, "f"),
                 findItem("Find and Replace…", .showReplaceInterface, "f", [.command, .option]),
@@ -162,6 +166,7 @@ enum MainMenu {
 
         mainMenu.addSubmenu("Help", items: [
             item("MD Viewer Help", #selector(AppDelegate.showHelpDocument)),
+            item("Acknowledgements", #selector(AppDelegate.showAcknowledgements)),
         ])
         return mainMenu
     }

@@ -5,6 +5,7 @@ import MDViewerKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindowController?
     private weak var help: DocumentWindowController?
+    private weak var acknowledgements: DocumentWindowController?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         FolderAccess.restore()
@@ -40,14 +41,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showHelpDocument(_ sender: Any?) {
-        if let help { return help.showWindow(sender) }
-        guard let url = Bundle.main.url(forResource: "Help", withExtension: "md"),
+        show(bundled: "Help", titled: "MD Viewer Help", in: \.help, sender)
+    }
+
+    @objc func showAcknowledgements(_ sender: Any?) {
+        show(bundled: "Acknowledgements", titled: "Acknowledgements", in: \.acknowledgements, sender)
+    }
+
+    /// Shows a bundled Markdown file as a read-only page, reusing its window while it is open.
+    private func show(
+        bundled name: String, titled title: String,
+        in window: ReferenceWritableKeyPath<AppDelegate, DocumentWindowController?>, _ sender: Any?
+    ) {
+        if let open = self[keyPath: window] { return open.showWindow(sender) }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "md"),
               let text = try? String(contentsOf: url, encoding: .utf8)
         else { return }
         let controller = DocumentWindowController()
-        controller.show(readOnly: text, title: "MD Viewer Help")
+        controller.show(readOnly: text, title: title)
         controller.showWindow(sender)
-        help = controller
+        self[keyPath: window] = controller
     }
 
     // MARK: Theme, size and modes

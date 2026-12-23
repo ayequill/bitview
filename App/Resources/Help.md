@@ -37,6 +37,7 @@ The folder sidebar (⌃⌘S) lists the Markdown files in a folder. Click a file 
 | Undo, Redo | ⌘Z, ⇧⌘Z |
 | Cut, Copy, Paste | ⌘X, ⌘C, ⌘V |
 | Select All | ⌘A |
+| Copy Document as Markdown | ⌥⇧⌘C |
 | Find | ⌘F |
 | Find and Replace | ⌥⌘F |
 | Find Next, Find Previous | ⌘G, ⇧⌘G |

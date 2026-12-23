@@ -120,6 +120,8 @@ private final class CaretEditor: NSViewController, PageEditor {
     func replaceText(_ text: String) {}
     func endTypingRun() {}
     func commitPendingText() -> Bool { false }
+    var currentSource: String { "**a**\n" }
+    var hasSource: Bool { true }
     func reloadImages() {}
     func apply(_ theme: ResolvedTheme) {}
     func takeFocus() {}

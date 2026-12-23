@@ -8,6 +8,8 @@
 	<true/>
 	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
+	<key>com.apple.security.print</key>
+	<true/>
 	<!-- Read-only, so images stored beside a document load. No network entitlement, ever. -->
 	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
 	<array>

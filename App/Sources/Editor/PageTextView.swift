@@ -211,6 +211,8 @@ final class PageTextView: QuoinTextView {
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard let page, let text = sender.draggingPasteboard.string(forType: .string) else { return false }
+        // Composed text goes in first: it moves what follows it.
+        page.commitPendingText()
         let point = convert(sender.draggingLocation, from: nil)
         let moves = sender.draggingSource as? NSTextView === self
             && sender.draggingSourceOperationMask.contains(.move) && !NSEvent.modifierFlags.contains(.option)

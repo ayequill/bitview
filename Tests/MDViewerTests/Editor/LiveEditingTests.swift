@@ -1,17 +1,10 @@
 import AppKit
 import MDViewerKit
 import QuoinCore
-import QuoinRender
 import Testing
+import XCTest
 @testable import MDViewer
-
-let fixtureFolder = URL(filePath: #filePath)
-    .appending(path: "../../../../Fixtures")
-    .standardizedFileURL
-
-private let corpus: [String] = ((try? FileManager.default.contentsOfDirectory(
-    atPath: fixtureFolder.appending(path: "roundtrip").path
-)) ?? []).filter { $0.hasSuffix(".md") }.sorted()
+@testable import QuoinRender
 
 /// Records what the editor asks of the window.
 @MainActor
@@ -43,6 +36,44 @@ extension Page {
         let at = source.utf8Offset(utf16: range.location + offset)
         try await act { editor.edit(anchor: at, head: at) }
     }
+}
+
+/// What is really drawn, so a test cannot pass on attributes that nothing paints.
+extension Page {
+    /// Where `text` sits, in the text view.
+    func frame(of text: String) throws -> NSRect {
+        let range = NSRange(location: try index(of: text), length: (text as NSString).length)
+        let screen = textView.firstRect(forCharacterRange: range, actualRange: nil)
+        return textView.convert(try #require(textView.window).convertFromScreen(screen), from: nil)
+    }
+
+    /// The points of `rect` that differ from its most common colour, relative to its corner.
+    func ink(in rect: NSRect) throws -> [(x: Int, y: Int)] {
+        let bitmap = try #require(textView.bitmapImageRepForCachingDisplay(in: rect))
+        textView.cacheDisplay(in: rect, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / CGFloat(bitmap.size.width)
+        var colours: [(x: Int, y: Int, colour: [Int])] = []
+        var counts: [[Int]: Int] = [:]
+        for y in 0..<Int(bitmap.size.height) {
+            for x in 0..<Int(bitmap.size.width) {
+                let pixel = try #require(bitmap.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale)))
+                let colour = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Int($0 * 255) }
+                colours.append((x, y, colour))
+                counts[colour, default: 0] += 1
+            }
+        }
+        let page = try #require(counts.max { $0.value < $1.value }?.key)
+        return colours.filter { zip($0.colour, page).contains { abs($0 - $1) > 6 } }.map { ($0.x, $0.y) }
+    }
+}
+
+/// The most inked points that any one column, or row, of the points has.
+private func longestColumn(_ ink: [(x: Int, y: Int)]) -> Int {
+    Dictionary(grouping: ink, by: \.x).values.map(\.count).max() ?? 0
+}
+
+private func longestRow(_ ink: [(x: Int, y: Int)]) -> Int {
+    Dictionary(grouping: ink, by: \.y).values.map(\.count).max() ?? 0
 }
 
 @MainActor
@@ -196,14 +227,24 @@ struct LiveEditingTests {
         #expect(!page.shown.contains("- "))
         #expect(page.shown.contains("alpha") && page.shown.contains("beta"))
         #expect(page.shown.contains("1.") && page.shown.contains("2."))
+        // A bullet or number is painted to the left of each item.
+        for item in ["alpha", "beta", "uno", "dos"] {
+            let text = try page.frame(of: item)
+            let margin = NSRect(x: text.minX - 30, y: text.minY, width: 27, height: text.height)
+            #expect(try page.ink(in: margin).count >= 4, "no marker beside \(item)")
+        }
     }
 
     @Test func rendersBlockquotes() async throws {
-        let page = try await Page("> said\n")
+        let page = try await Page("plain\n\n> said\n")
         defer { page.close() }
         #expect(!page.shown.contains(">"))
-        let style = try #require(try page.attributes(of: "said")[.paragraphStyle] as? NSParagraphStyle)
-        #expect(style.headIndent > (page.editor.theme?.page.gutterMin ?? 0))
+        let plain = try page.frame(of: "plain")
+        let said = try page.frame(of: "said")
+        #expect(said.minX > plain.minX + 8)
+        // The bar stands between the column's edge and the quoted text.
+        let beside = NSRect(x: plain.minX - 2, y: said.minY, width: said.minX - plain.minX, height: said.height)
+        #expect(try longestColumn(page.ink(in: beside)) >= Int(said.height * 0.8))
     }
 
     @Test func rendersCodeBlocks() async throws {
@@ -222,17 +263,26 @@ struct LiveEditingTests {
     }
 
     @Test func rendersTables() async throws {
-        let page = try await Page("| a | b |\n|---|---|\n| c | d |\n")
+        let page = try await Page("| apple pie | b |\n|---|---|\n| c | d |\n")
         defer { page.close() }
         #expect(!page.shown.contains("|") && !page.shown.contains("---"))
-        #expect(page.shown.contains("c") && page.shown.contains("d"))
+        let (a, b) = (try page.frame(of: "apple pie"), try page.frame(of: "b"))
+        let (c, d) = (try page.frame(of: "c"), try page.frame(of: "d"))
+        #expect(abs(a.minX - c.minX) < 1 && abs(b.minX - d.minX) < 1)
+        #expect(b.minX > a.maxX && abs(a.midY - b.midY) < 1 && c.midY > a.maxY)
+        // A line runs between the header and the first row.
+        let between = NSRect(x: a.minX, y: a.midY + 8, width: b.maxX - a.minX, height: c.midY - a.midY - 16)
+        #expect(try longestRow(page.ink(in: between)) >= Int(between.width * 0.8))
     }
 
     @Test func rendersRules() async throws {
         let page = try await Page("above\n\n---\n\nbelow\n")
         defer { page.close() }
         #expect(!page.shown.contains("---"))
-        #expect(page.shown.contains("above") && page.shown.contains("below"))
+        let above = try page.frame(of: "above")
+        let below = try page.frame(of: "below")
+        let between = NSRect(x: above.minX, y: above.maxY, width: 400, height: below.minY - above.maxY)
+        #expect(try longestRow(page.ink(in: between)) >= 390)
     }
 
     @Test func loadsImageByRelativePath() async throws {
@@ -240,7 +290,7 @@ struct LiveEditingTests {
             let images = folder.url.appending(path: "images")
             try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
             try FileManager.default.copyItem(
-                at: fixtureFolder.appending(path: "sample/images/gradient.png"),
+                at: Fixture.url("sample/images/gradient.png"),
                 to: images.appending(path: "gradient.png"))
         }
         defer { page.close() }
@@ -262,6 +312,20 @@ struct LiveEditingTests {
         defer { page.close() }
         #expect(page.shown.contains("Remote picture"))
         #expect(!page.shown.contains("remote.png"))
+        let decoration = try #require(try page.attributes(of: "Remote picture")[QuoinAttribute.lineDecoration] as? LineDecoration)
+        let placeholder = try #require(decoration.marks.compactMap {
+            if case .placeholder(let placeholder, _) = $0 { placeholder } else { nil }
+        }.first)
+        #expect(placeholder.title.string == "Remote picture")
+        #expect(placeholder.detail.string == "Online image, not loaded: example.com")
+        #expect(placeholder.action == .copyLink("https://example.com/remote.png"))
+        // Both lines of text are painted inside the box, past its icon and clear of its border.
+        let box = try page.frame(of: "Remote picture")
+        let left = box.minX + placeholder.paddingX + placeholder.iconSize + placeholder.iconGap
+        for top in [box.minY + 4, box.minY + placeholder.height / 2] {
+            let line = NSRect(x: left, y: top, width: 260, height: placeholder.height / 2 - 4)
+            #expect(try page.ink(in: line).count > 40)
+        }
     }
 
     // MARK: Editing
@@ -308,9 +372,9 @@ struct LiveEditingTests {
         #expect(page.source == "alpha new beta\n\ngamma!\n")
     }
 
-    @Test(arguments: corpus)
+    @Test(arguments: Fixture.roundTripNames)
     func typingLeavesEveryOtherByteAlone(name: String) async throws {
-        let original = try Data(contentsOf: fixtureFolder.appending(path: "roundtrip/\(name)"))
+        let original = try Data(contentsOf: Fixture.url("roundtrip/\(name)"))
         let file = try MarkdownFile(data: original)
         let page = try await Page(data: original)
         defer { page.close() }
@@ -552,8 +616,27 @@ struct LiveEditingTests {
         #expect(ranges.map { shown.substring(with: $0) } == ["Needle", "needle", "link"])
         // Finding does not activate a block.
         #expect(page.active == nil)
+        /// What is highlighted on the page, and whether as the current hit.
+        func highlights() throws -> [(NSRange, Bool)] {
+            let layout = try #require(page.textView.textLayoutManager)
+            let content = try #require(layout.textContentManager)
+            let theme = try #require(editor.theme)
+            var found: [(NSRange, Bool)] = []
+            layout.enumerateRenderingAttributes(from: layout.documentRange.location, reverse: false) { _, attributes, range in
+                if let colour = attributes[.backgroundColor] as? NSColor {
+                    let start = content.offset(from: content.documentRange.location, to: range.location)
+                    let length = content.offset(from: range.location, to: range.endLocation)
+                    found.append((NSRange(location: start, length: length), colour == theme[ColorRole.findCurrent]))
+                }
+                return true
+            }
+            return found
+        }
+        #expect(try highlights().map(\.0) == ranges)
+        #expect(try highlights().map(\.1) == [true, false, false])
         editor.findNext(forward: true)
         #expect(editor.find.bar?.countLabel.stringValue == "2 of 3")
+        #expect(try highlights().map(\.1) == [false, true, false])
         editor.search(for: "Needle")
         #expect(editor.find.bar?.countLabel.stringValue == "1 of 1")
         editor.search(for: "absent")
@@ -746,6 +829,34 @@ struct TextFaultTests {
         #expect(hidden >= 8)
     }
 
+    @Test func aHitThatIsNoLongerThereHasNoPlace() async throws {
+        let page = try await Page("needle needle\n")
+        defer { page.close() }
+        page.editor.perform(find: .showFindInterface)
+        page.editor.search(for: "needle")
+        #expect(page.editor.pageRange(of: NSRange(location: 7, length: 6)) != nil)
+        #expect(page.editor.pageRange(of: NSRange(location: 500, length: 6)) == nil)
+        page.editor.replaceText("x\n")
+        #expect(page.editor.find.matches.isEmpty)
+        #expect(page.editor.pageRange(of: NSRange(location: 7, length: 6)) == nil)
+    }
+
+    @Test func aThemeChangeWhileComposingKeepsThePage() async throws {
+        let page = try await Page("say \n\nend\n")
+        defer { page.close() }
+        try await page.place(at: "say", plus: 4)
+        try await page.act {
+            page.textView.setMarkedText(
+                "にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        let theme = try #require(page.editor.theme)
+        let other = Preferences.themes.current.resolved(
+            appearance: theme.appearance == .dark ? .light : .dark, textSize: theme.textSize, increasedContrast: false)
+        try await page.edit { page.editor.apply(other) }
+        #expect(page.source == "say にほ\n\nend\n")
+        #expect(page.shown.contains("say にほ") && page.shown.contains("end"))
+    }
+
     private static let marked = "one **bold**\n\n[a link](Page.md) two\n"
 
     /// Selects from the first block into the second, one of which is rendered.
@@ -787,6 +898,54 @@ struct TextFaultTests {
         try await page.act { page.textView.setSelectedRange(NSRange(location: 0, length: 14)) }
         try await page.edit { page.textView.uppercaseWord(nil) }
         #expect(page.source.utf8.elementsEqual("ONE\nTWO\r\nTHREE\r\n\r\nend\r\n".utf8))
+    }
+}
+
+/// XCTest, so it runs apart from the Swift Testing suites: the theme is the whole app's.
+@MainActor
+final class CustomThemeApplicationTests: XCTestCase {
+    func testChosenThemeColoursTheOpenPage() async throws {
+        let store = Preferences.themes
+        let folder = try XCTUnwrap(store.themesFolder)
+        let chosen = Preferences.defaults.string(forKey: "theme")
+        let file = folder.appending(path: "Test-\(UUID().uuidString).mdtheme")
+        defer {
+            Preferences.defaults.set(chosen, forKey: "theme")
+            try? FileManager.default.removeItem(at: file)
+            store.reload()
+        }
+        func save(page: String, text: String) throws {
+            let palette = ##"{page:"\##(page)", text:"\##(text)", accent:"#0000AA"}"##
+            try Data(##"{name:"Test", light:\##(palette), dark:\##(palette)}"##.utf8).write(to: file, options: .atomic)
+        }
+        func wait(for condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        func hex(_ colour: NSColor?) -> String {
+            guard let colour = colour?.usingColorSpace(.sRGB) else { return "none" }
+            return [colour.redComponent, colour.greenComponent, colour.blueComponent]
+                .map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+        }
+
+        let page = try await Page("plain words\n")
+        defer { page.close() }
+        func colours() -> [String] {
+            let text = page.textView.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            return [hex(page.textView.backgroundColor), hex(page.controller.window?.backgroundColor), hex(text)]
+        }
+
+        try save(page: "#FFE0E0", text: "#102030")
+        try await wait { store.entries.contains { $0.id == file.lastPathComponent } }
+        store.selectTheme(file.lastPathComponent)
+        try await wait { colours() == ["FFE0E0", "FFE0E0", "102030"] }
+        XCTAssertEqual(colours(), ["FFE0E0", "FFE0E0", "102030"])
+
+        try save(page: "#E0E0FF", text: "#302010")
+        try await wait { colours() == ["E0E0FF", "E0E0FF", "302010"] }
+        XCTAssertEqual(colours(), ["E0E0FF", "E0E0FF", "302010"])
     }
 }
 

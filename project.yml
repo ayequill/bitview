@@ -68,7 +68,13 @@ targets:
   MDViewerTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [Tests/MDViewerTests]
+    sources:
+      - Tests/MDViewerTests
+      # Tests read fixtures from their bundle: the source tree is behind a macOS permission dialog.
+      # Fixtures/generate-large.sh has to run before the build for the 1 MB file to be included.
+      - path: Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: MDViewer
     settings:
@@ -87,3 +93,5 @@ schemes:
       targets:
         - MDViewerTests
         - package: MDViewerKit/MDViewerKitTests
+        - package: Quoin/QuoinCoreTests
+        - package: Quoin/QuoinRenderTests

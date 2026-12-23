@@ -2,9 +2,7 @@ import Foundation
 import Testing
 @testable import MDViewer
 
-private let sampleFolder = URL(filePath: #filePath)
-    .appending(path: "../../../../Fixtures/sample")
-    .standardizedFileURL
+private let sampleFolder = Fixture.url("sample")
 
 @MainActor
 struct HTMLExportTests {

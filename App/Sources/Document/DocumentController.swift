@@ -60,6 +60,11 @@ struct OpenFailure: Equatable {
 
 /// Replaces AppKit's open errors with the app's own.
 final class DocumentController: NSDocumentController {
+    /// Files the tests open stay out of the user's Open Recent.
+    override func noteNewRecentDocumentURL(_ url: URL) {
+        if !Preferences.isHostingTests { super.noteNewRecentDocumentURL(url) }
+    }
+
     override func openDocument(
         withContentsOf url: URL, display displayDocument: Bool,
         completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void

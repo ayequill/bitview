@@ -2,9 +2,7 @@ import AppKit
 import QuoinRender
 import Testing
 
-private let sampleFolder = URL(filePath: #filePath)
-    .appending(path: "../../../../Fixtures/sample")
-    .standardizedFileURL
+private let sampleFolder = Fixture.url("sample")
 
 private let note = "This is the first part of the file. Open it to read the rest."
 

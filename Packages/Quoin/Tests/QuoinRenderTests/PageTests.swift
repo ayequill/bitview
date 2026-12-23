@@ -1,5 +1,6 @@
 import AppKit
 import MDViewerKit
+import PDFKit
 import QuoinCore
 import Testing
 import VinculumRender
@@ -79,20 +80,58 @@ private func pictureSizes(in text: NSAttributedString) -> [CGSize] {
     }
 }
 
+/// The text a picture draws, read back from drawing it into a PDF.
+private func drawnText(in text: NSAttributedString) -> String {
+    var drawn = ""
+    text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+        guard let image = (value as? NSTextAttachment)?.image else { return }
+        let data = NSMutableData()
+        var box = CGRect(origin: .zero, size: image.size)
+        guard let consumer = CGDataConsumer(data: data),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return }
+        context.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: box)
+        NSGraphicsContext.restoreGraphicsState()
+        context.endPDFPage()
+        context.closePDF()
+        drawn += PDFDocument(data: data as Data)?.string ?? ""
+    }
+    return drawn
+}
+
 @Suite struct MermaidTests {
-    private func expectDrawn(_ source: String) {
+    private func expectDrawn(_ source: String, labels expected: [String]) {
         let text = page("```mermaid\n\(source)\n```\n").page.attributed
+        let drawn = drawnText(in: text)
+        for label in expected {
+            #expect(drawn.contains(label), "\(label) is not drawn, only: \(drawn)")
+        }
         let sizes = pictureSizes(in: text)
         #expect(sizes.count == 1, "not drawn: \(text.string)")
         #expect(sizes.first.map { $0.width > 50 && $0.height > 50 && $0.width <= 580 && $0.height <= 720 } == true)
         #expect(labels(in: text).isEmpty)
     }
 
-    @Test func rendersFlowchart() { expectDrawn("flowchart TD\n  A[Open] --> B{Markdown?}\n  B -- yes --> C((Done))") }
-    @Test func rendersSequenceDiagram() { expectDrawn("sequenceDiagram\n  User->>App: open\n  App-->>User: page") }
-    @Test func rendersClassDiagram() { expectDrawn("classDiagram\n  class Document {\n    +save() void\n  }\n  Document <|-- Note") }
-    @Test func rendersStateDiagram() { expectDrawn("stateDiagram-v2\n  [*] --> Rendered\n  Rendered --> Editing: caret") }
-    @Test func rendersERDiagram() { expectDrawn("erDiagram\n  FOLDER ||--o{ DOCUMENT : contains") }
+    @Test func rendersFlowchart() {
+        expectDrawn("flowchart TD\n  A[Open] --> B{Markdown?}\n  B -- yes --> C((Done))",
+                    labels: ["Open", "Markdown?", "yes", "Done"])
+    }
+    @Test func rendersSequenceDiagram() {
+        expectDrawn("sequenceDiagram\n  User->>App: open\n  App-->>User: page", labels: ["User", "App", "open", "page"])
+    }
+    @Test func rendersClassDiagram() {
+        expectDrawn("classDiagram\n  class Document {\n    +save() void\n  }\n  Document <|-- Note",
+                    labels: ["Document", "save", "Note"])
+    }
+    @Test func rendersStateDiagram() {
+        expectDrawn("stateDiagram-v2\n  [*] --> Rendered\n  Rendered --> Editing: caret",
+                    labels: ["Rendered", "Editing", "caret"])
+    }
+    @Test func rendersERDiagram() {
+        expectDrawn("erDiagram\n  FOLDER ||--o{ DOCUMENT : contains", labels: ["FOLDER", "DOCUMENT", "contains"])
+    }
 
     @Test func showsAnUnsupportedTypeAsSource() {
         let text = page("```mermaid\ngitGraph\n  commit\n```\n").page.attributed
