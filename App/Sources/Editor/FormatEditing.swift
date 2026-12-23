@@ -1,5 +1,6 @@
 import Foundation
 import QuoinCore
+import QuoinRender
 
 /// The Format menu as source edits. Pure functions of the source; `start` and `end` are the
 /// selection in UTF-8 offsets.
@@ -28,80 +29,135 @@ enum FormatEditing {
         return (start - before, end + after)
     }
 
-    /// Whether a run of this many marker characters opens or closes the format.
-    /// One star is italic, two are bold, three are both.
-    private static func matches(_ marker: String, run: Int) -> Bool {
-        marker == "*" ? run % 2 == 1 : run >= marker.utf8.count
+    /// The two marks of one pair, as source offsets.
+    private struct Pair {
+        var open: Range<Int>
+        var close: Range<Int>
     }
 
-    /// The emphasis or strikethrough runs of this format in the paragraphs around the
-    /// selection, as source offsets. Escaped stars and stars between spaces are only text.
-    private static func runs(of marker: String, in source: String, start: Int, end: Int) -> [Range<Int>] {
-        guard marker != "`" else { return [] }
+    /// The pairs of this format in the paragraphs around the selection, as the engine reads
+    /// them: nothing in code, math, addresses, tags or escapes, and no marker on its own.
+    private static func pairs(of marker: String, in source: String, start: Int, end: Int, blocks: [Block]) -> [Pair] {
         var first = SourceLine(at: start, in: source)
         while let previous = first.previous(in: source), !previous.isBlank { first = previous }
         var last = SourceLine(at: end, in: source)
         while let next = last.next(in: source), !next.isBlank { last = next }
-        let bytes = Array(source.slice(first.start, last.end).utf8)
-        let character = marker.utf8.first!
-        func isSpace(_ index: Int) -> Bool {
-            !bytes.indices.contains(index) || [0x20, 0x09, 0x0A, 0x0D].contains(bytes[index])
+        // From the top of the block, to know which lines a fence inside it holds.
+        if let block = blocks.last(where: { $0.range.offset <= first.start }), block.range.upperBound > first.start {
+            first = SourceLine(at: block.range.offset, in: source)
         }
-        var runs: [Range<Int>] = []
-        var index = 0
-        while index < bytes.count {
-            if bytes[index] == UInt8(ascii: "\\") {
-                index += 2
+        var segments: [(start: Int, end: Int)] = []
+        var open: (start: Int, end: Int)?
+        func close() {
+            if let segment = open { segments.append(segment) }
+            open = nil
+        }
+        var quote = ""
+        var fence: String?
+        var next: SourceLine? = first
+        while let line = next, line.start <= last.start {
+            next = line.next(in: source)
+            let prefix = LinePrefix(line.text)
+            let content = line.text.utf8.dropFirst(prefix.length)
+            let block = blocks.last { $0.range.offset <= line.start }
+            let kind = block.flatMap { line.start < $0.range.upperBound ? $0.kind : nil }
+            switch kind {
+            case .codeBlock, .mathBlock, .diagram, .htmlBlock, .frontMatter:
+                close()
+                continue
+            default: break
+            }
+            if let opened = fence {
+                if content.starts(with: opened.utf8) { fence = nil }
                 continue
             }
-            guard bytes[index] == character else {
-                index += 1
+            if let opened = ["```", "~~~"].first(where: { content.starts(with: $0.utf8) }) {
+                close()
+                fence = opened
                 continue
             }
-            var after = index + 1
-            while after < bytes.count, bytes[after] == character { after += 1 }
-            if matches(marker, run: after - index), !(isSpace(index - 1) && isSpace(after)) {
-                runs.append(first.start + index..<first.start + after)
+            var isTable = content.first == UInt8(ascii: "|")
+            if case .table = kind { isTable = true }
+            if isTable {
+                // A pair does not reach from one cell into another.
+                close()
+                var from = line.start
+                var escaped = false
+                for (index, byte) in line.text.utf8.enumerated() {
+                    if byte == UInt8(ascii: "|"), !escaped {
+                        segments.append((from, line.start + index))
+                        from = line.start + index + 1
+                    }
+                    escaped = byte == UInt8(ascii: "\\") && !escaped
+                }
+                segments.append((from, line.end))
+            } else if line.start + prefix.length >= line.end {
+                close()
+            } else {
+                if prefix.isList || !prefix.heading.isEmpty || prefix.quote != quote { close() }
+                open = (open?.start ?? line.start + prefix.length, line.end)
+                if !prefix.heading.isEmpty { close() }
             }
-            index = after
+            quote = prefix.quote
         }
-        return runs
+        close()
+
+        let character = marker.utf16.first!
+        return segments.flatMap { segment -> [Pair] in
+            let text = source.slice(segment.start, segment.end)
+            guard text.utf16.contains(character) else { return [] }
+            let addresses = bareAddress.matches(in: text, range: NSRange(location: 0, length: text.utf16.count))
+            return InlineMarks(text, masked: addresses.map(\.range)).pairs.compactMap { pair in
+                guard pair.character == character, pair.open.length == marker.utf16.count else { return nil }
+                func bytes(_ range: NSRange) -> Range<Int> {
+                    let from = segment.start + text.utf8Offset(utf16: range.location)
+                    return from..<from + range.length
+                }
+                return Pair(open: bytes(pair.open), close: bytes(pair.close))
+            }
+        }
     }
 
-    /// Whether the marker already surrounds the selection, and where it sits.
-    private static func surrounding(_ marker: String, in source: String, start: Int, end: Int) -> (open: Int, close: Int)? {
-        let length = marker.utf8.count
-        let selected = source.slice(start, end)
-        let character = marker.first!
-        // Markers with another of their kind between them are two pairs, not one.
-        func single(_ open: Int, _ close: Int) -> (open: Int, close: Int)? {
-            let inside = runs(of: marker, in: source, start: open, end: close)
-                .contains { $0.lowerBound >= open + length && $0.upperBound <= close }
-            return inside ? nil : (open, close)
+    private static let bareAddress = try! NSRegularExpression(pattern: #"(?<![(<\[])\bhttps?://[^\s<>)\]]+"#)
+
+    /// The pair around the selection: held at its ends, or just outside them, with only
+    /// more of the marker's character between (`***both***`).
+    private static func surrounding(
+        _ marker: String, among pairs: [Pair], in source: String, start: Int, end: Int
+    ) -> Pair? {
+        func onlyMarkers(_ from: Int, _ to: Int) -> Bool {
+            source.slice(from, to).allSatisfy { $0 == marker.first }
         }
-        // The selection may hold the markers itself, or sit inside them.
-        let ownRun = min(selected.prefix { $0 == character }.count, selected.reversed().prefix { $0 == character }.count)
-        if matches(marker, run: ownRun), selected.utf8.count >= 2 * length { return single(start, end - length) }
-        let before = source.slice(SourceLine(at: start, in: source).start, start)
-        let after = source.slice(end, SourceLine(at: end, in: source).end)
-        let openRun = before.reversed().prefix { $0 == character }.count
-        let closeRun = after.prefix { $0 == character }.count
-        return matches(marker, run: min(openRun, closeRun)) ? single(start - length, end) : nil
+        return pairs.first { pair in
+            let held = pair.open.lowerBound >= start && pair.close.upperBound <= end
+                && onlyMarkers(start, pair.open.lowerBound) && onlyMarkers(pair.close.upperBound, end)
+            let outside = pair.open.upperBound <= start && pair.close.lowerBound >= end
+                && onlyMarkers(pair.open.upperBound, start) && onlyMarkers(end, pair.close.lowerBound)
+            return held || outside
+        }
     }
 
-    /// Formats a selection that already holds runs of this format: they are taken out and
-    /// one pair goes around the whole, so no marker is left without its partner.
-    private static func merge(_ marker: String, in source: String, start: Int, end: Int) -> SourceChange? {
-        let runs = runs(of: marker, in: source, start: start, end: end)
-        let inside = runs.filter { $0.lowerBound >= start && $0.upperBound <= end }
-        guard !inside.isEmpty else { return nil }
+    /// The source from `from` to `to` without the marks in `removed`, which are in order.
+    private static func text(of source: String, from: Int, to: Int, without removed: [Range<Int>]) -> String {
         var text = ""
-        var from = start
-        for run in inside {
-            text += source.slice(from, run.lowerBound)
-            from = run.lowerBound + marker.utf8.count
+        var at = from
+        for mark in removed {
+            text += source.slice(at, mark.lowerBound)
+            at = mark.upperBound
         }
-        text += source.slice(from, end)
+        return text + source.slice(at, to)
+    }
+
+    /// Formats a selection that already holds marks of this format: they are taken out and
+    /// one pair goes around the whole, so no marker is left without its partner.
+    private static func merge(
+        _ marker: String, among pairs: [Pair], in source: String, start: Int, end: Int
+    ) -> SourceChange? {
+        func isSelected(_ mark: Range<Int>) -> Bool { mark.lowerBound >= start && mark.upperBound <= end }
+        let inside = pairs.flatMap { [$0.open, $0.close] }.filter(isSelected)
+            .sorted { $0.lowerBound < $1.lowerBound }
+        guard !inside.isEmpty else { return nil }
+        let text = text(of: source, from: start, to: end, without: inside)
         // A pair cannot reach across a blank line, so there the format only comes off.
         var line = SourceLine(at: start, in: source)
         var isOneParagraph = true
@@ -109,9 +165,9 @@ enum FormatEditing {
             line = next
             if line.isBlank { isOneParagraph = false }
         }
-        // A run left open before the selection, or closed after it, already is one end.
-        let isOpen = runs.count { $0.upperBound <= start } % 2 == 1
-        let isClosed = runs.count { $0.lowerBound >= end } % 2 == 1
+        // A pair that begins before the selection, or ends after it, already is one end.
+        let isOpen = pairs.contains { $0.open.lowerBound < start && isSelected($0.close) }
+        let isClosed = pairs.contains { isSelected($0.open) && $0.close.upperBound > end }
         let open = isOneParagraph && !isOpen ? marker : ""
         let close = isOneParagraph && !isClosed ? marker : ""
         return SourceChange(
@@ -119,16 +175,19 @@ enum FormatEditing {
             caret: open.utf8.count + text.utf8.count, selecting: text.utf8.count, keepsLineEndings: true)
     }
 
-    static func toggle(_ marker: String, in source: String, start: Int, end: Int) -> SourceChange {
+    /// `blocks` are the document's, so that nothing inside code or math is taken for a mark.
+    static func toggle(_ marker: String, in source: String, start: Int, end: Int, blocks: [Block] = []) -> SourceChange {
         let (from, to) = word(in: source, start: start, end: end)
         let length = marker.utf8.count
-        if let pair = surrounding(marker, in: source, start: from, end: to) {
-            let inner = source.slice(pair.open + length, pair.close)
+        let pairs = pairs(of: marker, in: source, start: from, end: to, blocks: blocks)
+        if let pair = surrounding(marker, among: pairs, in: source, start: from, end: to) {
+            let lower = min(pair.open.lowerBound, from)
+            let rest = text(of: source, from: lower, to: max(pair.close.upperBound, to), without: [pair.open, pair.close])
             return SourceChange(
-                ByteRange(offset: pair.open, length: pair.close + length - pair.open), inner,
-                selecting: start == end ? 0 : inner.utf8.count, keepsLineEndings: true)
+                ByteRange(offset: lower, length: max(pair.close.upperBound, to) - lower), rest,
+                selecting: start == end ? 0 : rest.utf8.count, keepsLineEndings: true)
         }
-        if start != end, let merged = merge(marker, in: source, start: from, end: to) { return merged }
+        if start != end, let merged = merge(marker, among: pairs, in: source, start: from, end: to) { return merged }
         let inner = source.slice(from, to)
         let range = ByteRange(offset: from, length: to - from)
         if start == end {
@@ -140,10 +199,11 @@ enum FormatEditing {
             keepsLineEndings: true)
     }
 
-    static func isFormatted(_ command: PageCommand, in source: String, start: Int, end: Int) -> Bool {
+    static func isFormatted(_ command: PageCommand, in source: String, start: Int, end: Int, blocks: [Block] = []) -> Bool {
         guard let marker = marker(for: command) else { return false }
         let (from, to) = word(in: source, start: start, end: end)
-        return surrounding(marker, in: source, start: from, end: to) != nil
+        let pairs = pairs(of: marker, in: source, start: from, end: to, blocks: blocks)
+        return surrounding(marker, among: pairs, in: source, start: from, end: to) != nil
     }
 
     /// `[selection](|)`, with a web address from the pasteboard filled in and selected.

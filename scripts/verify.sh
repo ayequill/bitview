@@ -183,8 +183,10 @@ check_sources() {
     end_section
 }
 
-# The test app is built outside the project: a project under ~/Documents, Desktop or Downloads is
-# behind a macOS permission dialog, which a new ad-hoc signed test host raises again on every build.
+# Tests are built and run from a copy of the sources outside the project. Under ~/Documents, Desktop
+# or Downloads, the test host and xctest (package tests read fixtures by source path) stop on a macOS
+# permission dialog, which a new ad-hoc signed build raises again.
+TEST_SOURCE="$HOME/Library/Developer/Xcode/DerivedData/md-viewer-verify-source"
 TEST_DERIVED="$HOME/Library/Developer/Xcode/DerivedData/md-viewer-verify-tests"
 
 # A test host waiting on a macOS permission dialog never finishes by itself.
@@ -274,8 +276,15 @@ check_tests() {
     load_before=$(sysctl -n vm.loadavg)
     rm -rf build/test.xcresult
     # Release, so the performance tests measure optimised code. Serial, so they are not disturbed.
-    run_tests_limited "xcodebuild test" build/logs/test.log "${XCODE[@]}" -derivedDataPath "$TEST_DERIVED" \
-        -resultBundlePath build/test.xcresult -parallel-testing-enabled NO ENABLE_TESTABILITY=YES test
+    run_logged "copy sources for testing" build/logs/copy.log rsync -a --delete --exclude /.git --exclude /.scratch \
+        --exclude /build --exclude .build --exclude DerivedData --exclude '*.xcodeproj' ./ "$TEST_SOURCE/"
+    run_logged "generate test project" build/logs/generate-test.log xcodegen generate --spec "$TEST_SOURCE/project.yml"
+    end_section
+    local repository=$PWD
+    cd "$TEST_SOURCE" || exit 1
+    run_tests_limited "xcodebuild test" "$repository/build/logs/test.log" "${XCODE[@]}" -derivedDataPath "$TEST_DERIVED" \
+        -resultBundlePath "$repository/build/test.xcresult" -parallel-testing-enabled NO ENABLE_TESTABILITY=YES test
+    cd "$repository" || exit 1
     load_after=$(sysctl -n vm.loadavg)
     check_test_log build/logs/test.log
     if ! test_results >build/test-results.tsv; then

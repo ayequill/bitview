@@ -278,4 +278,116 @@ struct FileSafetyTests {
         #expect(answer.closed == true)
         #expect(try contents(of: url) == "one\ntyped")
     }
+
+    @Test(arguments: [false, true])
+    func editsRestoredAfterUseVersionOnDiskAreSavedOnClose(autosavedFirst: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let (document, controller, url) = try open("before\n", in: folder)
+        defer { discard(document, controller) }
+        try await type("mine", in: controller)
+        try folder.write("theirs\n", to: "plan.md")
+        document.checkDisk()
+        try await userAction(on: document) { document.useVersionOnDisk() }
+        if autosavedFirst { _ = await autosave(document) }
+        document.undoManager?.undo()
+        try await settle()
+        #expect(document.hasUnautosavedChanges)
+
+        let close = try await CloseAnswer.ask(document)
+        #expect(close.answer == true)
+        #expect(try contents(of: url) == "before\nmine")
+    }
+
+    /// Composes at the end of the text, as an input method does before the user confirms.
+    private func compose(_ text: String, in controller: DocumentWindowController, at offset: Int) throws {
+        let editor = try #require(controller.editor as? LivePageEditor)
+        editor.edit(anchor: offset, head: offset)
+        editor.textView.setMarkedText(
+            text, selectedRange: NSRange(location: text.utf16.count, length: 0),
+            replacementRange: editor.textView.selectedRange())
+    }
+
+    /// Opens a file with unsaved edits and a conflicting change, known to the app.
+    private func blockedDocument(in folder: TemporaryFolder, named name: String) async throws
+        -> (MarkdownDocument, DocumentWindowController) {
+        let (document, controller, _) = try open("before\n", in: folder, at: name)
+        try await type("mine", in: controller)
+        try folder.write("theirs\n", to: name)
+        document.checkDisk()
+        NSDocumentController.shared.addDocument(document)
+        return (document, controller)
+    }
+
+    private func quit() async throws {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        try await Task.sleep(for: .seconds(2))
+    }
+
+    @Test func quittingWritesComposedTextIntoEveryDocumentFirst() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        // Something else to ask about, so that quitting stops at the question.
+        let (other, otherController) = try await blockedDocument(in: folder, named: "other.md")
+        defer { discard(other, otherController) }
+        let (document, controller, _) = try open("one\n", in: folder)
+        defer { discard(document, controller) }
+        NSDocumentController.shared.addDocument(document)
+        try compose("か", in: controller, at: 4)
+
+        try await quit()
+
+        #expect(document.textStorage.string == "one\nか")
+        #expect(try await press("Cancel", on: otherController.window))
+    }
+
+    @Test func openingAnotherFileKeepsComposedText() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let second = try folder.write("two\n", to: "two.md")
+        let (document, controller, url) = try open("one\n", in: folder)
+        defer { document.close() }
+        try compose("か", in: controller, at: 4)
+
+        controller.folderSidebar(open: second, inNewTab: false, focusPage: false)
+        try await Task.sleep(for: .seconds(1))
+
+        let shown = try #require(controller.document as? MarkdownDocument)
+        defer { shown.close() }
+        #expect(shown.textStorage.string == "two\n")
+        #expect(try contents(of: url) == "one\nか")
+    }
+
+    @Test func theUndoManagerNeverChangesWhenAFileMovesOutOfReach() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let (document, controller, url) = try open("one\n", in: folder)
+        defer { discard(document, controller) }
+        try await type("mine", in: controller)
+        let manager = try #require(document.undoManager)
+
+        document.fileURL = Fixture.url("roundtrip/tabs.md")
+        #expect(document.undoManager === manager)
+        #expect(controller.window?.undoManager === manager)
+        document.fileURL = url
+    }
+
+    @Test func aCancelledQuitMarksDiscardedTextEditedAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let (first, firstController) = try await blockedDocument(in: folder, named: "first.md")
+        defer { discard(first, firstController) }
+        let (second, secondController) = try await blockedDocument(in: folder, named: "second.md")
+        defer { discard(second, secondController) }
+
+        try await quit()
+        let windows = [firstController.window, secondController.window]
+        let asked = try #require(windows.first { $0?.attachedSheet != nil } ?? nil)
+        #expect(try await press("Don’t Save", on: asked))
+        let next = try #require(windows.first { $0 !== asked } ?? nil)
+        #expect(try await press("Cancel", on: next))
+
+        #expect(first.isDocumentEdited)
+        #expect(second.isDocumentEdited)
+    }
 }

@@ -34,7 +34,7 @@ scripts/verify.sh
 
 It scans the sources and vendored packages for web and network code and bundled fonts, builds, checks that the app and extension carry exactly the expected entitlements and link no web or network framework, runs the app's tests and the engine's, fails on a swallowed exception or a crashed test host even when the tests pass, and checks that every test in `scripts/required-tests.txt` passed, that the performance limits hold and that the third-party licences ship with the app. Speed results depend on how busy the Mac is, so the load average is printed beside them.
 
-The tests are built in `~/Library/Developer/Xcode/DerivedData/md-viewer-verify-tests`, outside the project: a test app under Documents, Desktop or Downloads stops on a macOS permission dialog. If you run `xcodebuild test` yourself, keep `-derivedDataPath` outside those folders too.
+The tests run from a copy of the sources in `~/Library/Developer/Xcode/DerivedData/md-viewer-verify-source`: tests run from Documents, Desktop or Downloads stop on a macOS permission dialog. If you run `xcodebuild test` yourself from one of those folders, expect that dialog.
 
 To check only an installed copy:
 

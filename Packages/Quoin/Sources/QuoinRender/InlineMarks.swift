@@ -3,9 +3,12 @@ import MDViewerKit
 
 /// The inline Markdown of a source string: where its marks are and what the
 /// text between them looks like. Unfinished marks stay plain text.
-struct InlineMarks {
+public struct InlineMarks {
 
     private(set) var marks: [NSRange] = []
+    /// The marks that open and close one another: emphasis, strikethrough and code spans.
+    /// A marker character that is in none of these is only text.
+    public private(set) var pairs: [(open: NSRange, close: NSRange, character: unichar)] = []
     private(set) var bold: [NSRange] = []
     private(set) var italic: [NSRange] = []
     private(set) var struck: [NSRange] = []
@@ -26,7 +29,7 @@ struct InlineMarks {
     private var masked: [Bool]
 
     /// `skip` holds ranges that are not inline text, such as leading marks.
-    init(_ source: String, masked skip: [NSRange] = []) {
+    public init(_ source: String, masked skip: [NSRange] = []) {
         characters = Array(source.utf16)
         masked = [Bool](repeating: false, count: characters.count)
         for range in skip { mask(range.location, NSMaxRange(range)) }
@@ -106,6 +109,7 @@ struct InlineMarks {
                         if closing == count {
                             marks.append(NSRange(location: i, length: count))
                             marks.append(NSRange(location: j, length: count))
+                            pairs.append((NSRange(location: i, length: count), NSRange(location: j, length: count), 0x60))
                             code.append(NSRange(location: i, length: j + count - i))
                             mask(i, j + count)
                             i = j + count
@@ -234,6 +238,7 @@ struct InlineMarks {
                 let open = NSRange(location: openers[match].start + openers[match].count - used, length: used)
                 marks.append(open)
                 marks.append(NSRange(location: start, length: used))
+                pairs.append((open, NSRange(location: start, length: used), c))
                 let content = NSRange(location: NSMaxRange(open), length: start - NSMaxRange(open))
                 switch c {
                 case 0x7E: struck.append(content)

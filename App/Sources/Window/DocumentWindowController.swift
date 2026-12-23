@@ -134,6 +134,7 @@ final class DocumentWindowController: NSWindowController {
         shownURL = document.fileURL
         page.showsEmptyPage(false)
         page.showBar(nil)
+        document.chooseUndoManager()
         editor.show(PageContent(
             text: document.textStorage,
             undoManager: document.undoManager!,
@@ -343,6 +344,7 @@ final class DocumentWindowController: NSWindowController {
         if inNewTab {
             return shown(addTab(next))
         }
+        current.commitPendingText()
         guard current.isDocumentEdited || current.hasUnsavedText else {
             replace(current, with: next)
             return shown(self)

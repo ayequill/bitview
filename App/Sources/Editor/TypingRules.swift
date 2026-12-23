@@ -158,7 +158,9 @@ struct LinePrefix: Equatable {
             marker = take(markerLength)
             marker += take(spaces())
             let box = rest.prefix(3)
-            if box == "[ ]" || box == "[x]" || box == "[X]" {
+            // `[x](address)` right after the marker is a link, not a task box.
+            if box == "[ ]" || box == "[x]" || box == "[X]",
+               rest.dropFirst(3).first.map({ $0 == " " || $0 == "\t" }) ?? true {
                 task = take(3)
                 task += take(spaces())
             }

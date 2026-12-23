@@ -508,7 +508,7 @@ private struct Incremental {
 extension DocumentStats {
     /// The counters that add up over parts of a document.
     private static var additive: [WritableKeyPath<DocumentStats, Int>] {
-        [\.wordCount, \.headingCount, \.paragraphCount, \.linkCount, \.imageCount, \.codeBlockCount,
+        [\.headingCount, \.paragraphCount, \.linkCount, \.imageCount, \.codeBlockCount,
          \.tableCount, \.mathCount, \.diagramCount, \.taskTotal, \.taskDone]
     }
 

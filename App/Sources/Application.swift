@@ -7,13 +7,17 @@ final class Application: NSApplication {
     /// Documents still to be asked about.
     private var blocked: [MarkdownDocument] = []
     private var quitSender: Any?
+    /// Documents that may close, whose text a Don't Save marked as not needing to be saved.
+    private var answered: [MarkdownDocument] = []
 
     override func terminate(_ sender: Any?) {
         // A second Quit while a question is open changes nothing.
         guard blocked.isEmpty else { return }
-        blocked = NSDocumentController.shared.documents
-            .compactMap { $0 as? MarkdownDocument }
-            .filter(\.mustAskBeforeClosing)
+        let documents = NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument }
+        // Text still being composed counts as much as any other.
+        documents.forEach { $0.commitPendingText() }
+        answered = []
+        blocked = documents.filter(\.mustAskBeforeClosing)
         guard !blocked.isEmpty else { return super.terminate(sender) }
         quitSender = sender
         askNext()
@@ -30,9 +34,13 @@ final class Application: NSApplication {
     @objc private func document(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) {
         guard shouldClose else {
             blocked = []
+            // The app stays open, and so does the unsaved text of those already answered.
+            for document in answered where document.hasUnsavedText {
+                document.updateChangeCount(.changeDone)
+            }
             return
         }
-        blocked.removeLast()
+        answered.append(blocked.removeLast())
         askNext()
     }
 }

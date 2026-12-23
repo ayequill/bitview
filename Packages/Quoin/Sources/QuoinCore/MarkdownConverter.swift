@@ -176,7 +176,6 @@ public enum MarkdownConverter {
             }
         }
         let linkDefinitions = scanDefinitions(source, blocks: blocks)
-        builder.stats.wordCount = WordCounting.count(in: builder.proseBuffer)
         return Parsed(
             blocks: blocks, definitions: builder.definitions, footnotes: builder.footnotes,
             references: builder.references, linkDefinitions: linkDefinitions,
@@ -463,7 +462,6 @@ public enum MarkdownConverter {
         var formulas: [Int: String] = [:]
         var hasMaskedColons = false
         var stats = DocumentStats()
-        var proseBuffer = ""
         var footnotes = FootnoteCollector()
         var definitions: [(definition: FootnoteDefinition, text: String)] = []
         var references: [String] = []
@@ -623,7 +621,6 @@ public enum MarkdownConverter {
         mutating func convertHeading(_ heading: Markdown.Heading, range: ByteRange) -> Block {
             let inlines = postProcess(convertInlines(heading.children))
             stats.headingCount += 1
-            appendProse(inlines.plainText.trimmingCharacters(in: .whitespaces))
             return makeBlock(kind: .heading(level: heading.level, inlines: inlines, slug: ""), range: range)
         }
 
@@ -650,7 +647,6 @@ public enum MarkdownConverter {
             } else {
                 inlines = postProcess(convertInlines(paragraph.children))
             }
-            appendProse(inlines.plainText)
             stats.paragraphCount += 1
             return [makeBlock(kind: .paragraph(inlines: inlines), range: range)]
         }
@@ -826,7 +822,6 @@ public enum MarkdownConverter {
                     return makeBlock(kind: .diagram(source: body, format: format), range: range)
                 }
                 stats.codeBlockCount += 1
-                appendProse(body)
                 return makeBlock(kind: .codeBlock(language: code.language.map(restored), code: body), range: range)
             }
         }
@@ -852,7 +847,6 @@ public enum MarkdownConverter {
 
         mutating func convertCell(_ cell: Markdown.Table.Cell) -> TableCell {
             let inlines = postProcess(convertInlines(cell.children))
-            appendProse(inlines.plainText)
             return TableCell(inlines: inlines)
         }
 
@@ -960,14 +954,6 @@ public enum MarkdownConverter {
                 }
             }
             return result
-        }
-
-        // MARK: Stats
-
-        mutating func appendProse(_ text: String) {
-            guard !text.isEmpty else { return }
-            proseBuffer.append(text)
-            proseBuffer.append("\n")
         }
 
     }

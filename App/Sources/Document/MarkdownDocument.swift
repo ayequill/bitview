@@ -64,7 +64,7 @@ final class MarkdownDocument: NSDocument {
     }
 
     /// Text still being composed by an input method belongs to the document too.
-    private func commitPendingText() {
+    func commitPendingText() {
         if pageController?.editor.commitPendingText() == true { updateChangeCount(.changeDone) }
     }
 
@@ -105,17 +105,19 @@ final class MarkdownDocument: NSDocument {
     /// AppKit runs its lock check from the undo manager it observes. A file out of reach gets
     /// one it does not observe, and the document counts the changes itself.
     private var ownUndoManager: UndoManager?
-    private var checkedURL: URL?
+    private var hasChosenUndoManager = false
 
     override var undoManager: UndoManager? {
-        get {
-            if ownUndoManager == nil, fileURL != checkedURL {
-                checkedURL = fileURL
-                if isOutOfReach { ownUndoManager = countingUndoManager() }
-            }
-            return ownUndoManager ?? super.undoManager
-        }
+        get { ownUndoManager ?? super.undoManager }
         set { super.undoManager = newValue }
+    }
+
+    /// Call before the page is first shown. The choice holds for the document's life: the
+    /// editor and the window must never end up with different undo stacks.
+    func chooseUndoManager() {
+        guard !hasChosenUndoManager else { return }
+        hasChosenUndoManager = true
+        if isOutOfReach { ownUndoManager = countingUndoManager() }
     }
 
     private func countingUndoManager() -> UndoManager {
@@ -338,6 +340,8 @@ final class MarkdownDocument: NSDocument {
         setText(text)
         // What is on screen is no longer what was read from disk.
         updateChangeCount(.changeReadOtherContents)
+        // That alone does not make AppKit save. A change counted once the undo is over does.
+        Task { @MainActor in updateChangeCount(.changeDone) }
     }
 
     /// Stores the file's current contents as a version of it, for Revert To.

@@ -23,7 +23,7 @@
 - A display formula is masked rather than cut out before cmark, so links and footnotes keep working in a document that has one.
 - Lone-CR line endings are counted as line endings.
 - Fixes: a block no longer overlaps the next one after a setext heading; a one-word footnote definition is a footnote, not a link definition; link definitions no longer move footnote numbering or ranges.
-- Removed: CriticMarkup suggestions, the review metadata block, `==highlight==`, `[TOC]`; the library, scratch, window-state, file-watching and autosave code; text exporters, search index, preview bounding and other unused helpers.
+- Removed: CriticMarkup suggestions, the review metadata block, `==highlight==`, `[TOC]`; the library, scratch, window-state, file-watching and autosave code; text exporters, word counting, search index, preview bounding and other unused helpers.
 
 ### QuoinRender
 

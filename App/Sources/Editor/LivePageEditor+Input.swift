@@ -541,7 +541,7 @@ extension LivePageEditor: NSTextViewDelegate {
         case .body: isOn = unit.kind == .paragraph
         case .heading(let level): isOn = unit.kind == .heading(level: level)
         case .bold, .italic, .strikethrough, .inlineCode:
-            isOn = FormatEditing.isFormatted(command, in: document.source, start: start, end: end)
+            isOn = FormatEditing.isFormatted(command, in: document.source, start: start, end: end, blocks: document.blocks)
         case .link: isOn = SourceLinks.link(at: head, in: document.source) != nil
         case .openLink: return SourceLinks.link(at: head, in: document.source) == nil ? nil : .off
         case .bulletedList: isOn = prefix.isList && prefix.task.isEmpty && prefix.marker.first?.isNumber == false
@@ -565,7 +565,9 @@ extension LivePageEditor: NSTextViewDelegate {
         switch command {
         case .bold, .italic, .strikethrough, .inlineCode:
             guard let marker = FormatEditing.marker(for: command) else { return }
-            perform(FormatEditing.toggle(marker, in: source, start: start, end: end), name: .structure)
+            perform(
+                FormatEditing.toggle(marker, in: source, start: start, end: end, blocks: document.blocks),
+                name: .structure)
         case .link:
             perform(
                 FormatEditing.link(in: source, start: start, end: end, address: Self.webAddress(on: .general)),

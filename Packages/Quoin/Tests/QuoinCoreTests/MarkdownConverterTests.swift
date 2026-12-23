@@ -228,8 +228,6 @@ final class MarkdownConverterTests: XCTestCase {
         XCTAssertEqual(doc.stats.headingCount, 1)
         XCTAssertEqual(doc.stats.imageCount, 1)
         XCTAssertEqual(doc.stats.linkCount, 1)
-        XCTAssertGreaterThanOrEqual(doc.stats.wordCount, 7)
-        XCTAssertGreaterThanOrEqual(doc.stats.readingTimeMinutes, 1)
     }
 
     // MARK: - Identity & diff

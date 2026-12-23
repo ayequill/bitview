@@ -857,6 +857,59 @@ struct TextFaultTests {
         #expect(page.shown.contains("say にほ") && page.shown.contains("end"))
     }
 
+    @Test(arguments: [
+        ("*", "see `*args` here", "*see `*args` here*"),
+        ("**", "use `**kwargs`", "**use `**kwargs`**"),
+        ("*", "5* hotel", "*5* hotel*"),
+    ])
+    func literalMarkersSurviveAFormat(marker: String, source: String, result: String) throws {
+        let change = FormatEditing.toggle(marker, in: source, start: 0, end: source.utf8.count)
+        #expect(try change.edit.apply(to: source).result == result)
+    }
+
+    @Test func aLinkAfterAListMarkerIsNotATaskBox() {
+        #expect(LinePrefix("- [x](a.md) note").task.isEmpty)
+        #expect(LinePrefix("- [x] done").task == "[x] ")
+    }
+
+    /// Apart from the format's own paired markers, the text before and after is identical.
+    @Test func formatsOnlyTouchTheirOwnPairedMarkers() throws {
+        // Text no format may change, whatever is selected around it.
+        let literal = [
+            "`*args`", "`**kwargs`", "`a ~~ b`", "[x](http://a.example/*c*)", "![y](p/**q**.png)",
+            "<http://a.example/~~z~~>", "http://a.example/*u*", "\\*", "\\~\\~", "$a*b*c$",
+            "<i title=\"**t**\">", "x * y", "x ** y",
+        ]
+        let other = ["a", "word", " ", "*it*", "**bo**", "~~st~~", "*", "**", "5* ", "\n", "\r\n\r\n"]
+        var seed: UInt64 = 0x5EED
+        func random(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        var failures: [String] = []
+        for _ in 0..<3000 {
+            let tokens = (0..<(2 + random(6))).map { _ in
+                random(2) == 0 ? literal[random(literal.count)] : other[random(other.count)]
+            }
+            // Spaces between, so that neighbouring tokens stay what they are.
+            let pieces = tokens.flatMap { [$0, " "] }.dropLast()
+            let source = pieces.joined()
+            let from = random(pieces.count), to = from + 1 + random(pieces.count - from)
+            let start = pieces.prefix(from).joined().utf8.count
+            let end = pieces.prefix(to).joined().utf8.count
+            let marker = ["*", "**", "~~"][random(3)]
+            let result = try FormatEditing.toggle(marker, in: source, start: start, end: end)
+                .edit.apply(to: source).result
+            let character = marker.first!
+            func count(_ text: String, in whole: String) -> Int { whole.components(separatedBy: text).count - 1 }
+            let kept = literal.allSatisfy { count($0, in: result) >= count($0, in: source) }
+            // Nothing but this format's marker character comes or goes.
+            let same = source.filter { $0 != character }.utf8.elementsEqual(result.filter { $0 != character }.utf8)
+            if !kept || !same { failures.append("\(marker) \(start)..<\(end) of \(source.debugDescription) gave \(result.debugDescription)") }
+        }
+        #expect(failures.isEmpty, "\(failures.count) of 3000, first: \(failures.prefix(3))")
+    }
+
     private static let marked = "one **bold**\n\n[a link](Page.md) two\n"
 
     /// Selects from the first block into the second, one of which is rendered.

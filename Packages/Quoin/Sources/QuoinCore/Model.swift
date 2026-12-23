@@ -209,7 +209,6 @@ public struct HeadingInfo: Hashable, Sendable, Identifiable {
 }
 
 public struct DocumentStats: Hashable, Sendable {
-    public var wordCount = 0
     public var characterCount = 0
     public var headingCount = 0
     public var paragraphCount = 0
@@ -224,11 +223,6 @@ public struct DocumentStats: Hashable, Sendable {
     public var footnoteCount = 0
 
     public init() {}
-
-    /// Reading time at 230 words per minute, never reported as zero.
-    public var readingTimeMinutes: Int {
-        max(1, Int((Double(wordCount) / 230.0).rounded()))
-    }
 }
 
 // MARK: - Document
