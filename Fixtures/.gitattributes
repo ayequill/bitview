@@ -1,0 +1,2 @@
+# Keep every fixture byte exactly as committed: no line-ending or encoding conversion.
+* -text

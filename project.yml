@@ -1,0 +1,78 @@
+name: MDViewer
+options:
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  MDViewerKit:
+    path: Packages/MDViewerKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad-hoc signing: no team, no profile, nothing read from the keychain.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    PROVISIONING_PROFILE_SPECIFIER: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    Release:
+      # Keeps get-task-allow and friends out of the shipped entitlements.
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+targets:
+  MDViewer:
+    type: application
+    platform: macOS
+    sources: [App/Sources]
+    settings:
+      base:
+        PRODUCT_NAME: MD Viewer
+        PRODUCT_MODULE_NAME: MDViewer
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer
+        CODE_SIGN_ENTITLEMENTS: App/MDViewer.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: MD Viewer
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+    dependencies:
+      - package: MDViewerKit
+      - target: MDViewerQuickLook
+  MDViewerQuickLook:
+    type: app-extension
+    platform: macOS
+    sources: [QuickLook/Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer.quicklook
+        CODE_SIGN_ENTITLEMENTS: QuickLook/MDViewerQuickLook.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: QuickLook/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: MD Viewer Quick Look
+    dependencies:
+      - package: MDViewerKit
+  MDViewerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/MDViewerTests]
+    dependencies:
+      - target: MDViewer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MD Viewer.app/Contents/MacOS/MD Viewer"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  MDViewer:
+    build:
+      targets:
+        MDViewer: all
+        MDViewerTests: [test]
+    test:
+      targets:
+        - MDViewerTests
+        - package: MDViewerKit/MDViewerKitTests

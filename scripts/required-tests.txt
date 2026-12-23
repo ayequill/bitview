@@ -1,0 +1,55 @@
+# One line per promised feature: <feature> <Target>/<Suite>/<test function>
+# verify.sh fails unless every test listed here ran and passed.
+# Performance tests are XCTest so they run serially, apart from the Swift Testing suites.
+
+# Saving
+unedited-bytes-kept-decoder    MDViewerKitTests/MarkdownFileTests/roundTripsByteForByte
+unedited-bytes-kept-document   MDViewerTests/DocumentTests/savingUneditedDocumentKeepsBytes
+undecodable-file-rejected      MDViewerTests/DocumentTests/openingUndecodableFileFailsAndLeavesItUntouched
+
+# Live editing
+reveal-source-at-caret         MDViewerTests/LiveEditingTests/revealsSourceOnlyForBlockHoldingCaret
+headings                       MDViewerTests/LiveEditingTests/rendersHeadings
+bold                           MDViewerTests/LiveEditingTests/rendersBold
+italic                         MDViewerTests/LiveEditingTests/rendersItalic
+strikethrough                  MDViewerTests/LiveEditingTests/rendersStrikethrough
+inline-code                    MDViewerTests/LiveEditingTests/rendersInlineCode
+links                          MDViewerTests/LiveEditingTests/rendersLinks
+lists                          MDViewerTests/LiveEditingTests/rendersLists
+task-checkboxes                MDViewerTests/LiveEditingTests/togglingCheckboxEditsSource
+blockquotes                    MDViewerTests/LiveEditingTests/rendersBlockquotes
+code-blocks                    MDViewerTests/LiveEditingTests/rendersCodeBlocks
+tables                         MDViewerTests/LiveEditingTests/rendersTables
+rules                          MDViewerTests/LiveEditingTests/rendersRules
+local-images                   MDViewerTests/LiveEditingTests/loadsImageByRelativePath
+remote-image-placeholder       MDViewerTests/LiveEditingTests/showsPlaceholderForRemoteImage
+
+# Editing commands
+autosave                       MDViewerTests/DocumentTests/autosaveWritesEditsToSameFile
+undo-redo                      MDViewerTests/LiveEditingTests/undoAndRedoRestoreText
+find                           MDViewerTests/LiveEditingTests/findLocatesTextInRenderedBlocks
+
+# Interface
+light-and-dark                 MDViewerTests/AppearanceTests/followsSystemAppearance
+outline-sidebar                MDViewerTests/SidebarTests/outlineListsHeadingsAndJumps
+folder-sidebar                 MDViewerTests/SidebarTests/folderListsAndOpensMarkdownFiles
+syntax-highlighting            MDViewerKitTests/SyntaxHighlightingTests/highlightsCode
+pdf-export                     MDViewerTests/ExportTests/exportsPDF
+html-export                    MDViewerKitTests/HTMLExportTests/exportsHTML
+focus-mode                     MDViewerTests/WritingModeTests/focusModeDimsOtherBlocks
+typewriter-mode                MDViewerTests/WritingModeTests/typewriterModeKeepsCaretLineCentred
+quick-look-preview             MDViewerKitTests/QuickLookPreviewTests/previewRendersMarkdown
+custom-themes                  MDViewerKitTests/ThemeTests/loadsCustomTheme
+
+# Math and diagrams
+math                           MDViewerKitTests/MathTests/rendersInlineAndBlockMath
+mermaid-flowchart              MDViewerKitTests/MermaidTests/rendersFlowchart
+mermaid-sequence               MDViewerKitTests/MermaidTests/rendersSequenceDiagram
+mermaid-class                  MDViewerKitTests/MermaidTests/rendersClassDiagram
+mermaid-state                  MDViewerKitTests/MermaidTests/rendersStateDiagram
+mermaid-er                     MDViewerKitTests/MermaidTests/rendersERDiagram
+
+# Performance (each of these prints its PERF line)
+open-1mb                       MDViewerTests/PerformanceTests/testOpenOneMegabyte
+keystroke-p95                  MDViewerTests/PerformanceTests/testKeystrokeP95
+scroll-p95                     MDViewerTests/PerformanceTests/testScrollStepP95

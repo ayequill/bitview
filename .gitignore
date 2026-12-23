@@ -1,0 +1,9 @@
+.DS_Store
+.scratch/
+build/
+DerivedData/
+.build/
+*.xcodeproj/
+xcuserdata/
+*.xcresult
+Fixtures/generated/
