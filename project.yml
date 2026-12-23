@@ -6,6 +6,8 @@ options:
 packages:
   MDViewerKit:
     path: Packages/MDViewerKit
+  Quoin:
+    path: Packages/Quoin
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -26,9 +28,10 @@ targets:
   MDViewer:
     type: application
     platform: macOS
-    sources: [App/Sources]
+    sources: [App/Sources, App/Resources]
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: MD Viewer
         PRODUCT_MODULE_NAME: MDViewer
         PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer
@@ -40,6 +43,10 @@ targets:
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
     dependencies:
       - package: MDViewerKit
+      - package: Quoin
+        product: QuoinCore
+      - package: Quoin
+        product: QuoinRender
       - target: MDViewerQuickLook
   MDViewerQuickLook:
     type: app-extension
@@ -54,6 +61,10 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: MD Viewer Quick Look
     dependencies:
       - package: MDViewerKit
+      - package: Quoin
+        product: QuoinCore
+      - package: Quoin
+        product: QuoinRender
   MDViewerTests:
     type: bundle.unit-test
     platform: macOS

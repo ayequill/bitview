@@ -35,10 +35,10 @@ outline-sidebar                MDViewerTests/SidebarTests/outlineListsHeadingsAn
 folder-sidebar                 MDViewerTests/SidebarTests/folderListsAndOpensMarkdownFiles
 syntax-highlighting            MDViewerKitTests/SyntaxHighlightingTests/highlightsCode
 pdf-export                     MDViewerTests/ExportTests/exportsPDF
-html-export                    MDViewerKitTests/HTMLExportTests/exportsHTML
+html-export                    MDViewerTests/HTMLExportTests/exportsHTML
 focus-mode                     MDViewerTests/WritingModeTests/focusModeDimsOtherBlocks
 typewriter-mode                MDViewerTests/WritingModeTests/typewriterModeKeepsCaretLineCentred
-quick-look-preview             MDViewerKitTests/QuickLookPreviewTests/previewRendersMarkdown
+quick-look-preview             MDViewerTests/QuickLookPreviewTests/previewRendersMarkdown
 custom-themes                  MDViewerKitTests/ThemeTests/loadsCustomTheme
 
 # Math and diagrams

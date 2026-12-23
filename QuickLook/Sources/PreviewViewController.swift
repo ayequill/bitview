@@ -1,22 +1,18 @@
 import AppKit
-import MDViewerKit
 import QuickLookUI
+import QuoinRender
 
-/// Placeholder preview: shows the raw text until the shared renderer lands.
+/// The Finder preview: the app's renderer, read-only.
 final class PreviewViewController: NSViewController, QLPreviewingController {
-    private let scrollView = NSTextView.scrollableTextView()
+    private let preview = DocumentPreviewView(frame: NSRect(x: 0, y: 0, width: 720, height: 760))
 
     override func loadView() {
-        view = scrollView
+        view = preview
+        preferredContentSize = preview.frame.size
     }
 
+    /// Throwing falls back to the system's generic preview.
     func preparePreviewOfFile(at url: URL) async throws {
-        let file = try MarkdownFile(data: Data(contentsOf: url))
-        guard let textView = scrollView.documentView as? NSTextView else { return }
-        textView.isEditable = false
-        textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.string = file.text
-        textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        textView.textColor = .textColor
+        try await preview.load(contentsOf: url)
     }
 }

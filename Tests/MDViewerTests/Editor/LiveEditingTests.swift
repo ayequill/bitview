@@ -1,0 +1,550 @@
+import AppKit
+import MDViewerKit
+import QuoinCore
+import QuoinRender
+import Testing
+@testable import MDViewer
+
+let fixtureFolder = URL(filePath: #filePath)
+    .appending(path: "../../../../Fixtures")
+    .standardizedFileURL
+
+private let corpus: [String] = ((try? FileManager.default.contentsOfDirectory(
+    atPath: fixtureFolder.appending(path: "roundtrip").path
+)) ?? []).filter { $0.hasSuffix(".md") }.sorted()
+
+/// Records what the editor asks of the window.
+@MainActor
+final class DelegateSpy: PageEditorDelegate {
+    var links: [String] = []
+    var outline: [OutlineItem] = []
+    var heading: Int?
+
+    func pageEditor(_ editor: any PageEditor, didUpdateOutline items: [OutlineItem]) { outline = items }
+    func pageEditor(_ editor: any PageEditor, didChangeCurrentHeading index: Int?) { heading = index }
+    func pageEditor(_ editor: any PageEditor, openLink destination: String) { links.append(destination) }
+    func pageEditor(_ editor: any PageEditor, needsAccessTo folder: URL) {}
+}
+
+extension Page {
+    /// The attributes of the first character of `text` on the page.
+    func attributes(of text: String) throws -> [NSAttributedString.Key: Any] {
+        try #require(textView.textStorage).attributes(at: index(of: text), effectiveRange: nil)
+    }
+
+    func font(of text: String) throws -> NSFont {
+        try #require(try attributes(of: text)[.font] as? NSFont)
+    }
+
+    /// The caret at `offset`, as if clicked there.
+    func place(at text: String, plus offset: Int = 0) async throws {
+        let range = (source as NSString).range(of: text)
+        try #require(range.location != NSNotFound)
+        let at = source.utf8Offset(utf16: range.location + offset)
+        try await act { editor.edit(anchor: at, head: at) }
+    }
+}
+
+@MainActor
+@Suite(.serialized)
+struct LiveEditingTests {
+    private static let sample = """
+        # Title here
+
+        Some **bold** and a [web link](https://example.com/a) in prose.
+
+        - first item
+        - second *item*
+
+        > quoted `code` text
+
+        ```swift
+        let value = 1
+        ```
+
+        | Name | Count |
+        |------|------:|
+        | pear | 3 |
+
+        The end.
+
+        """
+
+    // MARK: Revealing
+
+    @Test func revealsSourceOnlyForBlockHoldingCaret() async throws {
+        let page = try await Page(Self.sample)
+        defer { page.close() }
+        #expect(page.active == nil)
+        #expect(!page.shown.contains("**") && !page.shown.contains("# Title") && !page.shown.contains("```"))
+
+        // What to click, and the Markdown that must appear for it alone.
+        let blocks: [(click: String, source: String)] = [
+            ("Title", "# Title here"),
+            ("prose", "Some **bold** and a [web link](https://example.com/a) in prose."),
+            ("first", "- first item"),
+            ("second", "- second *item*"),
+            ("quoted", "> quoted `code` text"),
+            ("value", "```swift\nlet value = 1\n```"),
+            ("pear", "| Name | Count |\n|------|------:|\n| pear | 3 |"),
+            ("The end", "The end."),
+        ]
+        let marks = ["# Title", "**bold**", "](https", "- first", "*item*", "> quoted", "```", "|------"]
+        for block in blocks {
+            try await page.act { try page.click(block.click, offset: 2) }
+            #expect(page.active == block.source, "clicked \(block.click)")
+            for mark in marks {
+                #expect(page.shown.contains(mark) == block.source.contains(mark), "\(mark) after clicking \(block.click)")
+            }
+        }
+        // Leaving renders the last block again.
+        try await page.escape()
+        #expect(page.active == nil)
+        for mark in marks { #expect(!page.shown.contains(mark)) }
+        #expect(page.source == Self.sample)
+    }
+
+    @Test func clickPutsCaretAtClickedCharacter() async throws {
+        let page = try await Page(Self.sample)
+        defer { page.close() }
+        for word in ["here", "bold", "link", "prose", "item", "code", "value", "pear", "end."] {
+            try await page.act { try page.click(word, offset: 1) }
+            let caret = page.source.utf16Offset(utf8: page.caret)
+            let expected = (page.source as NSString).range(of: word).location + 1
+            #expect(caret == expected, "clicked \(word): \(caret) not \(expected)")
+        }
+    }
+
+    @Test func clickBelowTextPutsCaretAtEnd() async throws {
+        let page = try await Page("one\n\ntwo\n")
+        defer { page.close() }
+        try await page.act { try page.click(at: NSPoint(x: page.textView.bounds.midX, y: 500)) }
+        #expect(page.active == "two")
+        #expect(page.caret == 8)
+    }
+
+    @Test func revealingKeepsClickedLineInPlace() async throws {
+        let filler = (1...40).map { "Paragraph \($0) of plain text.\n\n" }.joined()
+        let links = "See [one](https://example.com/a/very/long/address/that/wraps/the/line/when/shown) and "
+            + "[two](https://example.com/another/very/long/address/that/wraps/too) then more words here."
+        let page = try await Page(filler + links + "\n\n" + filler + "```\ncode\n```\n\n" + filler)
+        defer { page.close() }
+        for word in ["then more", "Paragraph 30", "code"] {
+            page.textView.scrollRangeToVisible(NSRange(location: try page.index(of: word), length: 1))
+            try await settle()
+            let index = try page.index(of: word) + 1
+            let point = try page.point(of: index)
+            let before = point.y - page.editor.clip.bounds.minY
+            try await page.act { try page.click(at: point) }
+            let after = try #require(page.editor.screenY(ofSource: page.caret))
+            let afterMiddle = after + (page.editor.lineRect(at: page.textView.selectedRange().location)?.height ?? 0) / 2
+            #expect(abs(afterMiddle - before) <= 3, "\(word) moved by \(afterMiddle - before)")
+            try await page.escape()
+        }
+    }
+
+    // MARK: Rendering
+
+    @Test func rendersHeadings() async throws {
+        let page = try await Page("# One\n\n## Two\n\n###### Six\n\nbody\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("#"))
+        let body = try page.font(of: "body").pointSize
+        let one = try page.font(of: "One").pointSize
+        let two = try page.font(of: "Two").pointSize
+        #expect(one > two && two > body)
+    }
+
+    @Test func rendersBold() async throws {
+        let page = try await Page("a **strong** word\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("*"))
+        #expect(try page.font(of: "strong").fontDescriptor.symbolicTraits.contains(.bold))
+    }
+
+    @Test func rendersItalic() async throws {
+        let page = try await Page("an *leaning* word\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("*"))
+        #expect(try page.font(of: "leaning").fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
+    @Test func rendersStrikethrough() async throws {
+        let page = try await Page("a ~~gone~~ word\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("~"))
+        #expect(try page.attributes(of: "gone")[.strikethroughStyle] != nil)
+    }
+
+    @Test func rendersInlineCode() async throws {
+        let page = try await Page("a `call()` here\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("`"))
+        #expect(try page.font(of: "call").fontDescriptor.symbolicTraits.contains(.monoSpace))
+    }
+
+    @Test func rendersLinks() async throws {
+        let page = try await Page("a [label](https://example.com/x) here\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("example.com"))
+        #expect(try (page.attributes(of: "label")[.link] as? URL)?.absoluteString == "https://example.com/x")
+    }
+
+    @Test func rendersLists() async throws {
+        let page = try await Page("- alpha\n- beta\n\n1. uno\n2. dos\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("- "))
+        #expect(page.shown.contains("alpha") && page.shown.contains("beta"))
+        #expect(page.shown.contains("1.") && page.shown.contains("2."))
+    }
+
+    @Test func rendersBlockquotes() async throws {
+        let page = try await Page("> said\n")
+        defer { page.close() }
+        #expect(!page.shown.contains(">"))
+        let style = try #require(try page.attributes(of: "said")[.paragraphStyle] as? NSParagraphStyle)
+        #expect(style.headIndent > (page.editor.theme?.page.gutterMin ?? 0))
+    }
+
+    @Test func rendersCodeBlocks() async throws {
+        let page = try await Page("```swift\nlet x = 1\n```\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("```"))
+        #expect(try page.font(of: "let").fontDescriptor.symbolicTraits.contains(.monoSpace))
+        #expect(page.textView.copyCode(at: try page.index(of: "let")))
+        #expect(NSPasteboard.general.string(forType: .string) == "let x = 1")
+    }
+
+    @Test func rendersTables() async throws {
+        let page = try await Page("| a | b |\n|---|---|\n| c | d |\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("|") && !page.shown.contains("---"))
+        #expect(page.shown.contains("c") && page.shown.contains("d"))
+    }
+
+    @Test func rendersRules() async throws {
+        let page = try await Page("above\n\n---\n\nbelow\n")
+        defer { page.close() }
+        #expect(!page.shown.contains("---"))
+        #expect(page.shown.contains("above") && page.shown.contains("below"))
+    }
+
+    @Test func loadsImageByRelativePath() async throws {
+        let page = try await Page(data: Data("![A gradient](images/gradient.png)\n".utf8)) { folder in
+            let images = folder.url.appending(path: "images")
+            try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
+                at: fixtureFolder.appending(path: "sample/images/gradient.png"),
+                to: images.appending(path: "gradient.png"))
+        }
+        defer { page.close() }
+        var size = CGSize.zero
+        for _ in 0..<50 where size.width == 0 {
+            let storage = try #require(page.textView.textStorage)
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                if let attachment = value as? NSTextAttachment, attachment.image != nil {
+                    size = attachment.bounds.size
+                }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(size.width > 0 && size.height > 0)
+    }
+
+    @Test func showsPlaceholderForRemoteImage() async throws {
+        let page = try await Page("![Remote picture](https://example.com/remote.png)\n")
+        defer { page.close() }
+        #expect(page.shown.contains("Remote picture"))
+        #expect(!page.shown.contains("remote.png"))
+    }
+
+    // MARK: Editing
+
+    @Test func togglingCheckboxEditsSource() async throws {
+        let page = try await Page("para\n\n- [ ] open task\n- [x] done task\n")
+        defer { page.close() }
+        try await page.place(at: "para")
+        let caret = page.caret
+        let storage = try #require(page.textView.textStorage)
+        var box = NSRange()
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+            guard value != nil else { return }
+            box = range
+            stop.pointee = true
+        }
+        try #require(box.length > 0)
+        let point = try page.point(of: box.location)
+        try await page.edit { try? page.click(at: NSPoint(x: point.x + 4, y: point.y)) }
+        #expect(page.source == "para\n\n- [x] open task\n- [x] done task\n")
+        // The caret did not move and the task stayed rendered.
+        #expect(page.caret == caret && page.active == "para")
+        try await page.undo()
+        #expect(page.source == "para\n\n- [ ] open task\n- [x] done task\n")
+    }
+
+    @Test func undoAndRedoRestoreText() async throws {
+        let page = try await Page("alpha beta\n\ngamma\n")
+        defer { page.close() }
+        try await page.place(at: "beta")
+        try await page.type("new ")
+        try await page.act { try page.click("gamma", offset: 5) }
+        try await page.type("!")
+        #expect(page.source == "alpha new beta\n\ngamma!\n")
+        try await page.undo()
+        #expect(page.source == "alpha new beta\n\ngamma\n")
+        #expect(page.caret == 21 && page.active == "gamma")
+        try await page.undo()
+        try await page.undo()
+        #expect(page.source == "alpha beta\n\ngamma\n")
+        #expect(page.caret == 6 && page.active == "alpha beta")
+        try await page.redo()
+        try await page.redo()
+        #expect(page.source == "alpha new beta\n\ngamma!\n")
+    }
+
+    @Test(arguments: corpus)
+    func typingLeavesEveryOtherByteAlone(name: String) async throws {
+        let original = try Data(contentsOf: fixtureFolder.appending(path: "roundtrip/\(name)"))
+        let file = try MarkdownFile(data: original)
+        let page = try await Page(data: original)
+        defer { page.close() }
+        if page.textView.string.isEmpty {
+            try await page.act { page.editor.beginEditing() }
+        } else {
+            try await page.act { try page.click(at: page.point(of: page.textView.string.utf16.count / 2)) }
+        }
+        let at = page.source.utf16Offset(utf8: page.caret)
+        try await page.type("x")
+        var expected = file.text
+        expected.insert("x", at: String.Index(utf16Offset: at, in: expected))
+        #expect(try await page.save() == file.data(for: expected))
+    }
+
+    @Test func returnWritesTheFilesLineEnding() async throws {
+        let page = try await Page("alpha\r\n\r\nbeta\r\n\r\n- item\r\n")
+        defer { page.close() }
+        try await page.act { try page.click("alpha", offset: 5) }
+        try await page.press(#selector(NSResponder.insertNewline(_:)))
+        try await page.type("new")
+        #expect(page.source == "alpha\r\n\r\nnew\r\n\r\nbeta\r\n\r\n- item\r\n")
+        try await page.place(at: "item", plus: 4)
+        try await page.press(#selector(NSResponder.insertNewline(_:)))
+        try await page.type("two")
+        #expect(page.source == "alpha\r\n\r\nnew\r\n\r\nbeta\r\n\r\n- item\r\n- two\r\n")
+    }
+
+    @Test func returnContinuesAndEndsLists() async throws {
+        let page = try await Page("1. one\n")
+        defer { page.close() }
+        try await page.place(at: "one", plus: 3)
+        try await page.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(page.source == "1. one\n2. \n")
+        try await page.press(#selector(NSResponder.insertNewline(_:)))
+        try await page.type("after")
+        #expect(page.source == "1. one\n\nafter\n")
+    }
+
+    @Test(arguments: [("## Title", "Title"), ("- item", "item"), ("3. item", "item"), ("- [ ] task", "task"), ("> said", "said")])
+    func backspaceAfterAMarkRemovesIt(source: String, result: String) async throws {
+        let page = try await Page(source + "\n")
+        defer { page.close() }
+        try await page.place(at: result)
+        try await page.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(page.source == result + "\n")
+    }
+
+    @Test func backspaceAtBlockStartJoinsTheLines() async throws {
+        let page = try await Page("one\n\ntwo\n")
+        defer { page.close() }
+        try await page.place(at: "two")
+        try await page.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(page.source == "one\ntwo\n")
+    }
+
+    @Test func tabIndentsListItemsAndMovesThroughTables() async throws {
+        let page = try await Page("- a\n- b\n\n| c | d |\n|---|---|\n| e | f |\n")
+        defer { page.close() }
+        try await page.place(at: "b")
+        try await page.press(#selector(NSResponder.insertTab(_:)))
+        #expect(page.source.hasPrefix("- a\n  - b\n"))
+        try await page.press(#selector(NSResponder.insertBacktab(_:)))
+        #expect(page.source.hasPrefix("- a\n- b\n"))
+        try await page.place(at: "c")
+        try await page.act { page.textView.doCommand(by: #selector(NSResponder.insertTab(_:))) }
+        #expect((page.textView.string as NSString).substring(with: page.textView.selectedRange()) == "d")
+        try await page.act { page.textView.doCommand(by: #selector(NSResponder.insertTab(_:))) }
+        #expect((page.textView.string as NSString).substring(with: page.textView.selectedRange()) == "e")
+    }
+
+    @Test func markedTextReachesTheFileOnlyWhenCommitted() async throws {
+        let page = try await Page("say \n\nend\n")
+        defer { page.close() }
+        try await page.place(at: "say", plus: 4)
+        let none = NSRange(location: NSNotFound, length: 0)
+        try await page.act {
+            page.textView.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        }
+        #expect(page.textView.hasMarkedText())
+        #expect(page.source == "say \n\nend\n")
+        try await page.edit {
+            page.textView.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+            page.textView.insertText("日本", replacementRange: none)
+        }
+        #expect(!page.textView.hasMarkedText())
+        #expect(page.source == "say 日本\n\nend\n")
+        #expect(page.shown.hasPrefix("say 日本\n"))
+        try await page.undo()
+        #expect(page.source == "say \n\nend\n")
+    }
+
+    @Test func pasteTakesPlainTextWithTheFilesLineEnding() async throws {
+        let page = try await Page("start \r\nnext\r\n")
+        defer { page.close() }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("a\nb", forType: .string)
+        try await page.place(at: "start", plus: 6)
+        try await page.edit { page.textView.paste(from: pasteboard) }
+        #expect(page.source == "start a\r\nb\r\nnext\r\n")
+    }
+
+    @Test func copyPutsMarkdownAndRichTextOnThePasteboard() async throws {
+        let page = try await Page("# Head\n\nwith **bold** text\n")
+        defer { page.close() }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        try await page.act { page.textView.selectAll(nil) }
+        #expect(page.editor.writeSelection(to: pasteboard))
+        #expect(pasteboard.string(forType: .string) == "# Head\n\nwith **bold** text\n")
+        #expect(pasteboard.string(forType: .html)?.contains("<strong>bold</strong>") == true)
+        let rtf = try #require(pasteboard.data(forType: .rtf))
+        let rich = try #require(NSAttributedString(rtf: rtf, documentAttributes: nil))
+        #expect(rich.string.contains("bold") && !rich.string.contains("**"))
+    }
+
+    @Test func droppedTextMovesAsOneUndoStep() async throws {
+        let page = try await Page("one two\n")
+        defer { page.close() }
+        try await page.place(at: "one")
+        try await page.act { page.textView.setSelectedRange(NSRange(location: 0, length: 4)) }
+        let end = (page.textView.string as NSString).range(of: "two").location + 3
+        try await page.edit { _ = page.editor.drop("one ", at: end, moving: true) }
+        #expect(page.source == "twoone \n")
+        try await page.undo()
+        #expect(page.source == "one two\n")
+    }
+
+    @Test func clickingALinkEditsAndCommandClickOpensIt() async throws {
+        let page = try await Page("go [there](other.md) now\n\nrest\n")
+        defer { page.close() }
+        let spy = DelegateSpy()
+        page.editor.delegate = spy
+        let point = try page.point(of: page.index(of: "there") + 2)
+        try await page.act { try page.click(at: point, modifiers: .command) }
+        #expect(spy.links == ["other.md"])
+        #expect(page.active == nil)
+        try await page.act { try page.click(at: point) }
+        #expect(spy.links == ["other.md"])
+        #expect(page.active == "go [there](other.md) now")
+    }
+
+    @Test func formatCommandsToggle() async throws {
+        let page = try await Page("a word here\n")
+        defer { page.close() }
+        #expect(page.editor.state(of: .bold) == nil)
+        try await page.place(at: "word", plus: 2)
+        try await page.edit { page.editor.perform(.bold) }
+        #expect(page.source == "a **word** here\n")
+        #expect(page.editor.state(of: .bold) == .on)
+        try await page.edit { page.editor.perform(.bold) }
+        #expect(page.source == "a word here\n")
+        try await page.edit { page.editor.perform(.heading(2)) }
+        #expect(page.source == "## a word here\n")
+        try await page.edit { page.editor.perform(.heading(2)) }
+        #expect(page.source == "a word here\n")
+        try await page.edit { page.editor.perform(.taskList) }
+        #expect(page.source == "- [ ] a word here\n")
+    }
+
+    // MARK: Outline
+
+    @Test func reportsOutlineAndCurrentHeading() async throws {
+        let filler = String(repeating: "line\n\n", count: 60)
+        let page = try await Page("# One\n\n\(filler)## Two\n\n\(filler)")
+        defer { page.close() }
+        let spy = DelegateSpy()
+        page.editor.delegate = spy
+        try await page.place(at: "## Two")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(spy.heading == 1)
+        try await page.type("x")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(spy.outline.map(\.level) == [1] || spy.outline.map(\.level) == [1, 2])
+        try await page.undo()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(spy.outline.map(\.title) == ["One", "Two"])
+        try await page.escape()
+        page.editor.scroll(toHeadingAt: 0)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(spy.heading == 0)
+    }
+
+    // MARK: Find
+
+    @Test func findLocatesTextInRenderedBlocks() async throws {
+        let page = try await Page("Needle first.\n\nA **needle** again [link](https://example.com/needle).\n")
+        defer { page.close() }
+        page.editor.perform(find: .showFindInterface)
+        page.editor.search(for: "needle")
+        let editor = page.editor
+        #expect(editor.find.matches.count == 3)
+        #expect(editor.find.bar?.countLabel.stringValue == "1 of 3")
+        let shown = page.textView.string as NSString
+        let ranges = editor.find.matches.compactMap { editor.pageRange(of: $0) }
+        #expect(ranges.map { shown.substring(with: $0) } == ["Needle", "needle", "link"])
+        // Finding does not activate a block.
+        #expect(page.active == nil)
+        editor.findNext(forward: true)
+        #expect(editor.find.bar?.countLabel.stringValue == "2 of 3")
+        editor.search(for: "Needle")
+        #expect(editor.find.bar?.countLabel.stringValue == "1 of 1")
+        editor.search(for: "absent")
+        #expect(editor.find.bar?.countLabel.stringValue == "Not found")
+    }
+
+    @Test func doneSelectsTheCurrentHit() async throws {
+        let page = try await Page("intro\n\nsome **word** here\n")
+        defer { page.close() }
+        page.editor.perform(find: .showFindInterface)
+        page.editor.search(for: "word")
+        try await page.act { page.editor.find.bar?.doneButton.performClick(nil) }
+        #expect(page.editor.find.bar == nil)
+        #expect(page.active == "some **word** here")
+        #expect((page.textView.string as NSString).substring(with: page.textView.selectedRange()) == "word")
+    }
+
+    @Test func replaceAllIsOneUndoStep() async throws {
+        let page = try await Page("cat and cat\n\n[cat](cat.md)\n")
+        defer { page.close() }
+        page.editor.perform(find: .showReplaceInterface)
+        page.editor.search(for: "cat")
+        let bar = try #require(page.editor.find.bar)
+        bar.replaceField.stringValue = "dog"
+        try await page.edit { bar.replaceAllButton.performClick(nil) }
+        #expect(page.source == "dog and dog\n\n[dog](dog.md)\n")
+        #expect(page.active == nil)
+        try await page.undo()
+        #expect(page.source == "cat and cat\n\n[cat](cat.md)\n")
+        #expect(page.document.undoManager?.canUndo == false)
+    }
+}
+
+extension String.UTF8View {
+    /// The UTF-8 offset where `text` first starts.
+    func count(upTo text: String) -> Int {
+        let string = String(self)
+        guard let range = string.range(of: text) else { return -1 }
+        return string.utf8.distance(from: string.utf8.startIndex, to: range.lowerBound)
+    }
+}
