@@ -28,23 +28,95 @@ enum FormatEditing {
         return (start - before, end + after)
     }
 
+    /// Whether a run of this many marker characters opens or closes the format.
+    /// One star is italic, two are bold, three are both.
+    private static func matches(_ marker: String, run: Int) -> Bool {
+        marker == "*" ? run % 2 == 1 : run >= marker.utf8.count
+    }
+
+    /// The emphasis or strikethrough runs of this format in the paragraphs around the
+    /// selection, as source offsets. Escaped stars and stars between spaces are only text.
+    private static func runs(of marker: String, in source: String, start: Int, end: Int) -> [Range<Int>] {
+        guard marker != "`" else { return [] }
+        var first = SourceLine(at: start, in: source)
+        while let previous = first.previous(in: source), !previous.isBlank { first = previous }
+        var last = SourceLine(at: end, in: source)
+        while let next = last.next(in: source), !next.isBlank { last = next }
+        let bytes = Array(source.slice(first.start, last.end).utf8)
+        let character = marker.utf8.first!
+        func isSpace(_ index: Int) -> Bool {
+            !bytes.indices.contains(index) || [0x20, 0x09, 0x0A, 0x0D].contains(bytes[index])
+        }
+        var runs: [Range<Int>] = []
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "\\") {
+                index += 2
+                continue
+            }
+            guard bytes[index] == character else {
+                index += 1
+                continue
+            }
+            var after = index + 1
+            while after < bytes.count, bytes[after] == character { after += 1 }
+            if matches(marker, run: after - index), !(isSpace(index - 1) && isSpace(after)) {
+                runs.append(first.start + index..<first.start + after)
+            }
+            index = after
+        }
+        return runs
+    }
+
     /// Whether the marker already surrounds the selection, and where it sits.
     private static func surrounding(_ marker: String, in source: String, start: Int, end: Int) -> (open: Int, close: Int)? {
         let length = marker.utf8.count
-        let line = SourceLine(at: start, in: source)
         let selected = source.slice(start, end)
         let character = marker.first!
-        if selected.hasPrefix(marker), selected.hasSuffix(marker), selected.utf8.count >= 2 * length {
-            return (start, end - length)
+        // Markers with another of their kind between them are two pairs, not one.
+        func single(_ open: Int, _ close: Int) -> (open: Int, close: Int)? {
+            let inside = runs(of: marker, in: source, start: open, end: close)
+                .contains { $0.lowerBound >= open + length && $0.upperBound <= close }
+            return inside ? nil : (open, close)
         }
-        let before = source.slice(line.start, start)
-        let after = source.slice(end, max(end, line.end))
+        // The selection may hold the markers itself, or sit inside them.
+        let ownRun = min(selected.prefix { $0 == character }.count, selected.reversed().prefix { $0 == character }.count)
+        if matches(marker, run: ownRun), selected.utf8.count >= 2 * length { return single(start, end - length) }
+        let before = source.slice(SourceLine(at: start, in: source).start, start)
+        let after = source.slice(end, SourceLine(at: end, in: source).end)
         let openRun = before.reversed().prefix { $0 == character }.count
         let closeRun = after.prefix { $0 == character }.count
-        let run = min(openRun, closeRun)
-        // One star is italic, two are bold, three are both.
-        let matches = character == "*" ? (length == 2 ? run >= 2 : run % 2 == 1) : run >= length
-        return matches ? (start - length, end) : nil
+        return matches(marker, run: min(openRun, closeRun)) ? single(start - length, end) : nil
+    }
+
+    /// Formats a selection that already holds runs of this format: they are taken out and
+    /// one pair goes around the whole, so no marker is left without its partner.
+    private static func merge(_ marker: String, in source: String, start: Int, end: Int) -> SourceChange? {
+        let runs = runs(of: marker, in: source, start: start, end: end)
+        let inside = runs.filter { $0.lowerBound >= start && $0.upperBound <= end }
+        guard !inside.isEmpty else { return nil }
+        var text = ""
+        var from = start
+        for run in inside {
+            text += source.slice(from, run.lowerBound)
+            from = run.lowerBound + marker.utf8.count
+        }
+        text += source.slice(from, end)
+        // A pair cannot reach across a blank line, so there the format only comes off.
+        var line = SourceLine(at: start, in: source)
+        var isOneParagraph = true
+        while let next = line.next(in: source), next.start < end {
+            line = next
+            if line.isBlank { isOneParagraph = false }
+        }
+        // A run left open before the selection, or closed after it, already is one end.
+        let isOpen = runs.count { $0.upperBound <= start } % 2 == 1
+        let isClosed = runs.count { $0.lowerBound >= end } % 2 == 1
+        let open = isOneParagraph && !isOpen ? marker : ""
+        let close = isOneParagraph && !isClosed ? marker : ""
+        return SourceChange(
+            ByteRange(offset: start, length: end - start), open + text + close,
+            caret: open.utf8.count + text.utf8.count, selecting: text.utf8.count, keepsLineEndings: true)
     }
 
     static func toggle(_ marker: String, in source: String, start: Int, end: Int) -> SourceChange {
@@ -54,15 +126,18 @@ enum FormatEditing {
             let inner = source.slice(pair.open + length, pair.close)
             return SourceChange(
                 ByteRange(offset: pair.open, length: pair.close + length - pair.open), inner,
-                selecting: start == end ? 0 : inner.utf8.count)
+                selecting: start == end ? 0 : inner.utf8.count, keepsLineEndings: true)
         }
+        if start != end, let merged = merge(marker, in: source, start: from, end: to) { return merged }
         let inner = source.slice(from, to)
         let range = ByteRange(offset: from, length: to - from)
         if start == end {
             // Keep the caret where it was in the word, or between an empty pair.
             return SourceChange(range, marker + inner + marker, caret: length + start - from)
         }
-        return SourceChange(range, marker + inner + marker, caret: length + inner.utf8.count, selecting: inner.utf8.count)
+        return SourceChange(
+            range, marker + inner + marker, caret: length + inner.utf8.count, selecting: inner.utf8.count,
+            keepsLineEndings: true)
     }
 
     static func isFormatted(_ command: PageCommand, in source: String, start: Int, end: Int) -> Bool {
@@ -80,7 +155,8 @@ enum FormatEditing {
         let replacement = "[\(text)](\(address))"
         if text.isEmpty, address.isEmpty { return SourceChange(range, replacement, caret: 1) }
         return SourceChange(
-            range, replacement, caret: replacement.utf8.count - 1, selecting: address.utf8.count)
+            range, replacement, caret: replacement.utf8.count - 1, selecting: address.utf8.count,
+            keepsLineEndings: true)
     }
 
     // MARK: Block formats
@@ -121,10 +197,14 @@ enum FormatEditing {
             replacement += new + body
         }
         return SourceChange(
-            ByteRange(offset: lines[0].start, length: previousEnd - lines[0].start), replacement, caret: newCaret)
+            ByteRange(offset: lines[0].start, length: previousEnd - lines[0].start), replacement, caret: newCaret,
+            keepsLineEndings: true)
     }
 
-    static func block(_ command: PageCommand, in source: String, unit: ActiveUnit, start: Int, end: Int) -> SourceChange? {
+    /// `newline` is what a new line of this file ends with.
+    static func block(
+        _ command: PageCommand, in source: String, unit: ActiveUnit, start: Int, end: Int, newline: String
+    ) -> SourceChange? {
         let selected = lines(in: source, start: start, end: max(start, end))
         let caret = end
         switch command {
@@ -166,19 +246,28 @@ enum FormatEditing {
             }
         case .codeBlock:
             if unit.kind == .codeBlock {
-                let text = source.slice(unit.range.offset, unit.range.upperBound)
-                var body = text.split(separator: "\n", omittingEmptySubsequences: false)
-                let isFence = { (line: Substring) in line.drop { $0 == " " }.hasPrefix("```") || line.hasPrefix("~~~") }
-                guard let first = body.first, isFence(first) else { return nil }
-                body.removeFirst()
-                if let last = body.last, isFence(last) { body.removeLast() }
-                return SourceChange(unit.range, body.joined(separator: "\n"), caret: 0)
+                var block = lines(in: source, start: unit.range.offset, end: unit.range.upperBound)
+                let isFence = { (line: SourceLine) in
+                    let text = line.text.drop { $0 == " " }
+                    return text.hasPrefix("```") || text.hasPrefix("~~~")
+                }
+                guard isFence(block[0]) else { return nil }
+                let close = block[block.count - 1].end
+                block.removeFirst()
+                if let last = block.last, isFence(last) { block.removeLast() }
+                // The code as it stands, each line with its own ending.
+                let body = block.first.map { source.slice($0.start, block[block.count - 1].end) } ?? ""
+                return SourceChange(
+                    ByteRange(offset: unit.range.offset, length: close - unit.range.offset), body, caret: 0,
+                    keepsLineEndings: true)
             }
             let from = selected[0].start
             let to = selected[selected.count - 1].end
             let text = source.slice(from, to)
+            let open = "```" + newline
             return SourceChange(
-                ByteRange(offset: from, length: to - from), "```\n\(text)\n```", caret: 4 + max(0, min(caret, to) - from))
+                ByteRange(offset: from, length: to - from), open + text + newline + "```",
+                caret: open.utf8.count + max(0, min(caret, to) - from), keepsLineEndings: true)
         default:
             return nil
         }

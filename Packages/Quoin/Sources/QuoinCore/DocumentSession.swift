@@ -38,7 +38,7 @@ public final class DocumentSession {
     /// Rises with every change to the text.
     public private(set) var revision = 0
     /// What a typed newline becomes: the text's most frequent line ending.
-    public let lineEnding: String
+    public private(set) var lineEnding: String
     /// How long editing must pause before the whole document is parsed.
     public var reparseDelay: Duration = .milliseconds(300)
     /// Called when the parse after a pause differs from what the edits built.
@@ -87,17 +87,22 @@ public final class DocumentSession {
     /// Applies what the user did. `caretOffset` is where the caret goes, in
     /// UTF-8 bytes within `edit.replacement`; nil puts it at its end.
     /// `baseRevision` rejects an edit computed before the last `replaceText`.
+    /// The replacement is new text, so its newlines become the file's own and
+    /// its NUL characters are dropped, unless `keepingLineEndings` says it holds
+    /// source that must not change.
     @discardableResult
     public func apply(
-        _ edit: SourceEdit, caretOffset: Int? = nil, actionName: UndoActionName? = nil, baseRevision: Int? = nil
+        _ edit: SourceEdit, caretOffset: Int? = nil, actionName: UndoActionName? = nil, baseRevision: Int? = nil,
+        keepingLineEndings: Bool = false
     ) throws -> EditResult {
         if let baseRevision, baseRevision < replacedRevision {
             throw SessionError.staleEditBase(expected: replacedRevision, got: baseRevision)
         }
-        let replacement = withLineEndings(edit.replacement)
+        let replacement = keepingLineEndings ? edit.replacement : withLineEndings(edit.replacement)
         let applied = SourceEdit(range: edit.range, replacement: replacement)
         let caret = edit.range.offset + (caretOffset.map {
-            withLineEndings(String(decoding: edit.replacement.utf8.prefix($0), as: UTF8.self)).utf8.count
+            keepingLineEndings ? $0
+                : withLineEndings(String(decoding: edit.replacement.utf8.prefix($0), as: UTF8.self)).utf8.count
         } ?? replacement.utf8.count)
 
         let old = document.source.substring(in: edit.range)
@@ -147,10 +152,17 @@ public final class DocumentSession {
         redoStack = []
         typingRun = nil
         document = MarkdownConverter.parse(text)
+        lineEnding = Self.lineEnding(of: text)
         return document
     }
 
     // MARK: - History
+
+    /// The next keystroke starts a new undo step. For the moment the text is saved: the
+    /// host marks a document edited by the steps it is told about.
+    public func endTypingRun() {
+        typingRun = nil
+    }
 
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
@@ -293,9 +305,12 @@ public final class DocumentSession {
         }
     }
 
-    private func withLineEndings(_ text: String) -> String {
-        guard text.utf8.contains(where: { $0 == 0x0A || $0 == 0x0D }) else { return text }
-        let unix = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    /// New text as it goes into the file: every newline written as the file's
+    /// own, and no NUL, which would make the saved file refuse to open.
+    public func withLineEndings(_ text: String) -> String {
+        guard text.utf8.contains(where: { $0 == 0x0A || $0 == 0x0D || $0 == 0 }) else { return text }
+        let unix = text.replacingOccurrences(of: "\0", with: "")
+            .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         return lineEnding == "\n" ? unix : unix.replacingOccurrences(of: "\n", with: lineEnding)
     }
 

@@ -9,11 +9,26 @@ struct SourceChange: Equatable {
     var caret: Int?
     /// When set, this many bytes before the caret are selected.
     var selecting = 0
+    /// The replacement holds text copied from the source, so its line endings are final.
+    /// Otherwise its newlines become the file's own.
+    var keepsLineEndings = false
 
-    init(_ range: ByteRange, _ replacement: String, caret: Int? = nil, selecting: Int = 0) {
+    init(
+        _ range: ByteRange, _ replacement: String, caret: Int? = nil, selecting: Int = 0,
+        keepsLineEndings: Bool = false
+    ) {
         edit = SourceEdit(range: range, replacement: replacement)
         self.caret = caret
         self.selecting = selecting
+        self.keepsLineEndings = keepsLineEndings
+    }
+
+    /// What the text view asks for. A command that rewrites a selection, such as Make Upper
+    /// Case, hands back the same line endings it was given; those stay as they are.
+    static func typed(_ replacement: String, over range: ByteRange, in source: String) -> SourceChange {
+        let old = source.slice(range.offset, range.upperBound)
+        let same = old.lazy.filter(\.isNewline).elementsEqual(replacement.lazy.filter(\.isNewline))
+        return SourceChange(range, replacement, keepsLineEndings: same && !replacement.utf8.contains(0))
     }
 
     init(at offset: Int, insert replacement: String, caret: Int? = nil) {
@@ -168,7 +183,7 @@ struct LinePrefix: Equatable {
 
 /// Return, Tab and Backspace as source edits (spec, section 2, "Typing"). Pure functions of
 /// the source, so they can be tested without a view. New lines are written `\n`; the engine
-/// turns them into the file's own ending.
+/// turns them into the file's own ending, unless the change keeps its line endings.
 enum TypingRules {
     // MARK: Return
 
@@ -290,7 +305,7 @@ enum TypingRules {
             prefix = LinePrefix(first.text)
         }
         let quote = prefix.quote
-        let width = prefix.indent.count
+        let width = columns(prefix.indent)
 
         var target: Int?
         var probe = first
@@ -300,18 +315,18 @@ enum TypingRules {
             let other = LinePrefix(probe.text)
             if other.quote != quote { break }
             if outdent {
-                if other.isList, other.indent.count < width {
-                    target = other.indent.count
+                if other.isList, columns(other.indent) < width {
+                    target = columns(other.indent)
                     break
                 }
-            } else if other.isList, other.indent.count <= width {
+            } else if other.isList, columns(other.indent) <= width {
                 // Nested under it: the item's text column.
-                target = other.indent.count + other.marker.utf8.count
+                target = columns(other.indent + other.marker)
                 break
             }
             if !other.isList, other.indent.isEmpty { break }
         }
-        let newWidth = outdent ? target ?? 0 : target ?? width + prefix.marker.utf8.count
+        let newWidth = outdent ? target ?? 0 : target ?? columns(prefix.indent + prefix.marker)
         let delta = newWidth - width
         if delta == 0 || (outdent && width == 0) { return SourceChange(at: caret, insert: "") }
 
@@ -319,7 +334,7 @@ enum TypingRules {
         var last = first
         while let next = last.next(in: source) {
             let other = LinePrefix(next.text)
-            if next.isBlank || other.quote != quote || other.indent.count <= width { break }
+            if next.isBlank || other.quote != quote || columns(other.indent) <= width { break }
             lines.append(next)
             last = next
         }
@@ -328,25 +343,34 @@ enum TypingRules {
         var previousEnd = first.start
         for line in lines {
             replacement += source.slice(previousEnd, line.start)
-            var body = line.text.dropFirst(quote.count)
-            let change: Int
+            let body = line.text.dropFirst(quote.count)
+            let old = body.prefix { $0 == " " || $0 == "\t" }
+            var indent = String(old)
             if delta > 0 {
-                body = Substring(String(repeating: " ", count: delta) + body)
-                change = delta
+                // After the old indent: spaces before a tab would be swallowed by it.
+                indent += String(repeating: " ", count: delta)
             } else {
-                let removed = min(-delta, body.prefix { $0 == " " }.count)
-                body = body.dropFirst(removed)
-                change = -removed
+                let wanted = max(0, columns(indent) + delta)
+                while columns(indent) > wanted { indent.removeFirst() }
+                // A tab may have taken more than was asked for.
+                indent += String(repeating: " ", count: wanted - columns(indent))
             }
+            let change = indent.utf8.count - old.utf8.count
             if caret >= line.start {
                 let column = caret - line.start - quote.utf8.count
                 newCaret += change < 0 ? -min(-change, max(0, column)) : (column >= 0 ? change : 0)
             }
-            replacement += quote + body
+            replacement += quote + indent + body.dropFirst(old.count)
             previousEnd = line.end
         }
         return SourceChange(
-            ByteRange(offset: first.start, length: last.end - first.start), replacement, caret: max(0, newCaret))
+            ByteRange(offset: first.start, length: last.end - first.start), replacement, caret: max(0, newCaret),
+            keepsLineEndings: true)
+    }
+
+    /// The column after `marks`, with tab stops every four as in CommonMark.
+    private static func columns(_ marks: String) -> Int {
+        marks.utf8.reduce(0) { $1 == UInt8(ascii: "\t") ? $0 + 4 - $0 % 4 : $0 + 1 }
     }
 
     /// Tab and ⇧Tab in a table: the next or previous cell, selected. Past the last cell a

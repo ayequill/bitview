@@ -403,7 +403,8 @@ extension AttributedRenderer {
                 .font: theme.listNumberFont, .foregroundColor: theme[metrics.numberColor],
             ])
         } else {
-            marker = NSMutableAttributedString(string: "•\t", attributes: [
+            // No glyph with ink: dimming recolours text, and would show one.
+            marker = NSMutableAttributedString(string: "\u{00A0}\t", attributes: [
                 .font: style.font, .foregroundColor: NSColor.clear,
             ])
             let styles = metrics.nestedBulletStyle

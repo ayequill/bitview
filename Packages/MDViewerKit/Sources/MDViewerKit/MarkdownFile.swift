@@ -53,6 +53,9 @@ public struct MarkdownFile: Sendable {
         } else if data.starts(with: Encoding.utf16BigEndian.byteOrderMark) {
             (encoding, markLength) = (.utf16BigEndian, 2)
         } else {
+            // UTF-16 and UTF-32 without a mark are often also valid UTF-8, with zero bytes
+            // between the letters. One edit would then misalign everything after it.
+            guard !data.contains(0) else { throw .undecodable }
             (encoding, markLength) = (.utf8, 0)
         }
         guard let text = encoding.decode(data.dropFirst(markLength)) else {

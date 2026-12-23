@@ -64,7 +64,7 @@ extension LivePageEditor {
 
     /// The mouse is up: now the clicked block may reveal its Markdown.
     func mouseDidFinish(down event: NSEvent, at point: NSPoint) {
-        guard content?.isEditable == true, page != nil, let storage = textView.textStorage else { return }
+        guard canChange, page != nil, let storage = textView.textStorage else { return }
         let range = textView.selectedRange()
         if range.length == 0 {
             var index = textView.characterIndexForInsertion(at: point)
@@ -76,7 +76,7 @@ extension LivePageEditor {
                 index = min(index, storage.length)
                 offset = sourceOffset(ofCharacter: index)
             }
-            edit(anchor: offset, head: offset, animatedTypewriter: true)
+            edit(anchor: offset, head: offset, byClick: true)
         } else {
             let up = textView.window.map { textView.convert($0.mouseLocationOutsideOfEventStream, from: nil) }
             let upPoint = NSApp.currentEvent.flatMap { current in
@@ -85,7 +85,7 @@ extension LivePageEditor {
             let upIndex = textView.characterIndexForInsertion(at: upPoint)
             let headIsStart = abs(upIndex - range.location) < abs(upIndex - NSMaxRange(range))
             let (start, end) = sourceRange(of: range)
-            edit(anchor: headIsStart ? end : start, head: headIsStart ? start : end, animatedTypewriter: true)
+            edit(anchor: headIsStart ? end : start, head: headIsStart ? start : end, byClick: true)
         }
         takeFocus()
     }
@@ -107,6 +107,7 @@ extension LivePageEditor {
     }
 
     private func toggleTask(atCharacter index: Int) {
+        commitPendingText()
         guard content?.isEditable == true, let page,
               let marker = renderer?.taskMarkerRange(at: index, in: page, document: document)
         else { return }
@@ -115,7 +116,7 @@ extension LivePageEditor {
 
     /// Ticks or unticks without moving the caret or activating the block.
     func toggleTask(at offset: Int) {
-        guard let content, content.isEditable else { return }
+        guard let content, canChange else { return }
         textView.commitComposition()
         let result: EditResult
         do {
@@ -145,13 +146,18 @@ extension LivePageEditor {
 
     private func scroll(toFootnote id: String) {
         guard let storage = textView.textStorage else { return }
+        var found: Int?
         storage.enumerateAttribute(
             QuoinAttribute.footnoteDefinitionID, in: NSRange(location: 0, length: storage.length)
         ) { value, range, stop in
-            guard value as? String == id, let rect = lineRect(at: range.location) else { return }
-            animateScroll(toY: rect.minY - visibleTopInset - 60, duration: theme?.motion.outlineJump.duration, within: 2)
+            guard value as? String == id else { return }
+            found = range.location
             stop.pointee = true
         }
+        guard let found, let theme else { return }
+        jump(
+            toSource: sourceOffset(ofCharacter: found), to: visibleTopInset + theme.page.paddingTop,
+            duration: theme.motion.outlineJump.duration, within: 2)
     }
 
     func addItems(to menu: NSMenu, at index: Int) {
@@ -224,8 +230,14 @@ extension LivePageEditor: NSTextViewDelegate {
         // An input method's text stays in the view until it is committed.
         if self.textView.isComposing { return true }
         guard let replacementString, isEditing, content?.isEditable == true else { return false }
+        // What the user types, pastes or deletes stands in for the selection, marks and all.
+        // Anything else was made from the text on the page, so the page must show source there.
+        guard replacementString.isEmpty || self.textView.isInserting || mapsExactly(range) else {
+            NSSound.beep()
+            return false
+        }
         let (start, end) = sourceRange(of: range)
-        perform(SourceChange(ByteRange(offset: start, length: end - start), replacementString))
+        perform(.typed(replacementString, over: ByteRange(offset: start, length: end - start), in: document.source))
         return false
     }
 
@@ -319,6 +331,14 @@ extension LivePageEditor: NSTextViewDelegate {
         let start = offset(range.location, isEnd: false)
         let end = offset(NSMaxRange(range), isEnd: true)
         return (min(start, end), max(start, end))
+    }
+
+    /// Whether the page shows exactly the source that a range of it stands for. Rendered
+    /// blocks hide their marks, so text made from them must not be written back.
+    func mapsExactly(_ range: NSRange) -> Bool {
+        let (start, end) = sourceRange(of: range)
+        let shown = (textView.string as NSString).substring(with: range)
+        return document.source.slice(start, end).utf8.elementsEqual(shown.utf8)
     }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -438,7 +458,7 @@ extension LivePageEditor: NSTextViewDelegate {
 
     /// Clears the way for marked text: the selection goes, the caret stays.
     func beginComposition(replacing range: NSRange) -> Bool {
-        guard isEditing, content?.isEditable == true else { return false }
+        guard isEditing, canChange else { return false }
         if range.location != NSNotFound, range != textView.selectedRange() {
             let (start, end) = sourceRange(of: range)
             anchor = start
@@ -457,10 +477,6 @@ extension LivePageEditor: NSTextViewDelegate {
         select()
         if !text.isEmpty { perform(SourceChange(at: head, insert: text)) }
         renderIfNeeded()
-    }
-
-    func commitComposition() {
-        textView.commitComposition()
     }
 
     /// The Markdown as plain text, and its rendered form as rich text and HTML.
@@ -489,7 +505,9 @@ extension LivePageEditor: NSTextViewDelegate {
         var range = ByteRange(offset: target, length: 0)
         var replacement = text
         var caret: Int?
+        var isMove = false
         if moving, textView.selectedRange().length > 0 {
+            isMove = true
             let (start, end) = sourceRange(of: textView.selectedRange())
             if target >= start && target <= end { return false }
             let moved = document.source.slice(start, end)
@@ -502,7 +520,7 @@ extension LivePageEditor: NSTextViewDelegate {
                 caret = moved.utf8.count
             }
         }
-        return perform(SourceChange(range, replacement, caret: caret), name: .edit)
+        return perform(SourceChange(range, replacement, caret: caret, keepsLineEndings: isMove), name: .edit)
     }
 
     // MARK: - Format commands
@@ -564,7 +582,8 @@ extension LivePageEditor: NSTextViewDelegate {
         case .insertRule:
             perform(FormatEditing.insert("---", in: source, unit: unit, caret: 3, at: head), name: .edit)
         case .body, .heading, .bulletedList, .numberedList, .taskList, .quote, .codeBlock:
-            if let change = FormatEditing.block(command, in: source, unit: unit, start: start, end: end) {
+            if let change = FormatEditing.block(
+                command, in: source, unit: unit, start: start, end: end, newline: session.lineEnding) {
                 perform(change, name: .structure)
             }
         }

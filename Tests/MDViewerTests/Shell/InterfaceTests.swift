@@ -67,9 +67,12 @@ struct SidebarTests {
         outline.choose(row: 1)
         try await Task.sleep(for: .milliseconds(400))
 
-        let textView = try #require((controller.editor.view as? NSScrollView)?.documentView as? NSTextView)
-        let screen = textView.firstRect(
-            forCharacterRange: NSRange(location: outline.items[1].location, length: 0), actualRange: nil)
+        let editor = try #require(controller.editor as? LivePageEditor)
+        // The page shows rendered text, so find where the heading's source offset landed.
+        let source = (document.textStorage.string as NSString).substring(to: outline.items[1].location)
+        let screen = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: editor.character(ofSource: source.utf8.count), length: 0),
+            actualRange: nil)
         let window = try #require(controller.window)
         let inWindow = window.convertFromScreen(screen)
         // 60 below the toolbar.
@@ -115,6 +118,9 @@ private final class CaretEditor: NSViewController, PageEditor {
     override func loadView() { view = NSView() }
     func show(_ content: PageContent) {}
     func replaceText(_ text: String) {}
+    func endTypingRun() {}
+    func commitPendingText() -> Bool { false }
+    func reloadImages() {}
     func apply(_ theme: ResolvedTheme) {}
     func takeFocus() {}
     func beginEditing() {}

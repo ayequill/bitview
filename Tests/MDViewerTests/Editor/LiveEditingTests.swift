@@ -211,6 +211,12 @@ struct LiveEditingTests {
         defer { page.close() }
         #expect(!page.shown.contains("```"))
         #expect(try page.font(of: "let").fontDescriptor.symbolicTraits.contains(.monoSpace))
+        // The button writes to the general pasteboard; put the user's clipboard back.
+        let clipboard = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let clipboard { NSPasteboard.general.setString(clipboard, forType: .string) }
+        }
         #expect(page.textView.copyCode(at: try page.index(of: "let")))
         #expect(NSPasteboard.general.string(forType: .string) == "let x = 1")
     }
@@ -467,6 +473,47 @@ struct LiveEditingTests {
         #expect(page.source == "- [ ] a word here\n")
     }
 
+    @Test func selectionAcrossBlocksActivatesItsMovingEnd() async throws {
+        let page = try await Page("alpha one\n\nbeta two\n")
+        defer { page.close() }
+        try await page.place(at: "one")
+        try await page.act { page.textView.doCommand(by: #selector(NSResponder.moveDownAndModifySelection(_:))) }
+        #expect(page.active == "beta two")
+        #expect(page.editor.anchor == 6)
+        try await page.type("!")
+        #expect(page.source.hasPrefix("alpha !"))
+        try await page.undo()
+        #expect(page.source == "alpha one\n\nbeta two\n")
+    }
+
+    @Test func arrowsMoveFromBlockToBlock() async throws {
+        let page = try await Page("one\n\ntwo\n")
+        defer { page.close() }
+        try await page.place(at: "one", plus: 3)
+        try await page.act { page.textView.doCommand(by: #selector(NSResponder.moveRight(_:))) }
+        #expect(page.active == "two" && page.caret == 5)
+        try await page.act { page.textView.doCommand(by: #selector(NSResponder.moveLeft(_:))) }
+        #expect(page.active == "one" && page.caret == 3)
+    }
+
+    @Test func newEmptyDocumentOpensInEditing() async throws {
+        let document = MarkdownDocument()
+        document.makeWindowControllers()
+        let controller = try #require(document.windowControllers.first as? DocumentWindowController)
+        defer { document.updateChangeCount(.changeCleared); document.close() }
+        controller.showWindow(nil)
+        try await settle()
+        let editor = try #require(controller.editor as? LivePageEditor)
+        #expect(editor.isEditing)
+        try await userAction(on: document) {
+            editor.textView.insertText("#", replacementRange: editor.textView.selectedRange())
+            editor.textView.insertText(" ", replacementRange: editor.textView.selectedRange())
+            editor.textView.insertText("Hi", replacementRange: editor.textView.selectedRange())
+        }
+        #expect(document.textStorage.string == "# Hi")
+        #expect(editor.textView.string == "# Hi")
+    }
+
     // MARK: Outline
 
     @Test func reportsOutlineAndCurrentHeading() async throws {
@@ -537,6 +584,209 @@ struct LiveEditingTests {
         try await page.undo()
         #expect(page.source == "cat and cat\n\n[cat](cat.md)\n")
         #expect(page.document.undoManager?.canUndo == false)
+    }
+}
+
+/// Faults that changed or lost text the user had not touched.
+@MainActor
+@Suite(.serialized)
+struct TextFaultTests {
+    @Test(arguments: [
+        ("```\r\nlet a\r\nlet b\r\n```\r\n", "let a\r\nlet b\r\n"),
+        ("```\rlet a\rlet b\r```\r", "let a\rlet b\r"),
+        ("~~~\r\nlet a\nlet b\r\n~~~\r\n", "let a\nlet b\r\n"),
+    ])
+    func turningCodeBlockOffKeepsTheCode(source: String, result: String) async throws {
+        let page = try await Page(source)
+        defer { page.close() }
+        try await page.place(at: "let a")
+        try await page.edit { page.editor.perform(.codeBlock) }
+        #expect(page.source.utf8.elementsEqual(result.utf8))
+    }
+
+    @Test func replaceAllKeepsTheEndingsBetweenHits() async throws {
+        let page = try await Page("cat\r\none\ntwo\rthree\r\ncat\r\nend\r\n")
+        defer { page.close() }
+        page.editor.perform(find: .showReplaceInterface)
+        page.editor.search(for: "cat")
+        let bar = try #require(page.editor.find.bar)
+        bar.replaceField.stringValue = "dog"
+        try await page.edit { bar.replaceAllButton.performClick(nil) }
+        #expect(page.source.utf8.elementsEqual("dog\r\none\ntwo\rthree\r\ndog\r\nend\r\n".utf8))
+    }
+
+    @Test func multiLineCommandsKeepEachLinesEnding() async throws {
+        let page = try await Page("one\ntwo\r\nthree\r\n\r\nend\r\n")
+        defer { page.close() }
+        let last = page.source.utf8.count(upTo: "three") + 5
+        try await page.act { page.editor.edit(anchor: 0, head: last) }
+        try await page.edit { page.editor.perform(.bulletedList) }
+        #expect(page.source.utf8.elementsEqual("- one\n- two\r\n- three\r\n\r\nend\r\n".utf8))
+    }
+
+    @Test func nestedTabKeepsEachLinesEnding() async throws {
+        let page = try await Page("- a\r\n- b\n  - c\r\n- d\r\n")
+        defer { page.close() }
+        try await page.place(at: "b")
+        try await page.press(#selector(NSResponder.insertTab(_:)))
+        #expect(page.source.utf8.elementsEqual("- a\r\n  - b\n    - c\r\n- d\r\n".utf8))
+    }
+
+    @Test func draggedTextKeepsItsEndings() async throws {
+        let page = try await Page("one\ntwo\r\nthree\r\n\r\nend\r\n")
+        defer { page.close() }
+        try await page.place(at: "one")
+        try await page.act { page.textView.setSelectedRange(NSRange(location: 0, length: 4)) }
+        let target = (page.textView.string as NSString).range(of: "three").location + 5
+        try await page.edit { _ = page.editor.drop("one\n", at: target, moving: true) }
+        #expect(page.source.utf8.elementsEqual("two\r\nthreeone\n\r\n\r\nend\r\n".utf8))
+    }
+
+    @Test(arguments: ["\n", "\r\n", "\r"])
+    func shiftTabOutdentsTabIndentedItems(ending: String) async throws {
+        let page = try await Page("- a\(ending)\t- b\(ending)\t\t- c\(ending)")
+        defer { page.close() }
+        try await page.place(at: "b")
+        try await page.press(#selector(NSResponder.insertBacktab(_:)))
+        #expect(page.source.utf8.elementsEqual("- a\(ending)- b\(ending)\t- c\(ending)".utf8))
+    }
+
+    @Test(arguments: ["\n", "\r\n", "\r"])
+    func returnOnAnEmptyTabIndentedItemOutdentsIt(ending: String) async throws {
+        let page = try await Page("- a\(ending)\t- \(ending)")
+        defer { page.close() }
+        try await page.place(at: "\t- ", plus: 3)
+        try await page.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(page.source.utf8.elementsEqual("- a\(ending)- \(ending)".utf8))
+    }
+
+    @Test(arguments: [
+        // Marker, text with the selection between the bars, result.
+        ("*", "|**bold**|", "***bold***"),
+        ("*", "**|bold|**", "***bold***"),
+        ("**", "|*word*|", "***word***"),
+        ("**", "*|word|*", "***word***"),
+        ("*", "|***both***|", "**both**"),
+        ("*", "***|both|***", "**both**"),
+        ("**", "|***both***|", "*both*"),
+        ("**", "***|both|***", "*both*"),
+        ("*", "|*word*|", "word"),
+        ("**", "|**bold**|", "bold"),
+        // Selections that start and end on different lines.
+        ("**", "**|a\r\nb|**", "a\r\nb"),
+        ("*", "*|a\rb|*", "a\rb"),
+        ("**", "|**a\nb**|", "a\nb"),
+        // Two runs are not one pair.
+        ("**", "|**a** and **b**|", "**a and b**"),
+        ("**", "**|a** and **b|**", "**a and b**"),
+        ("*", "|*a* and *b*|", "*a and b*"),
+        ("**", "**a|a** x|", "**aa x**"),
+        ("**", "|**a**\r\n\r\n**b**|", "a\r\n\r\nb"),
+    ])
+    func inlineFormatsCombine(marker: String, marked: String, result: String) throws {
+        let parts = marked.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        let source = parts.joined()
+        let start = parts[0].utf8.count
+        let change = FormatEditing.toggle(marker, in: source, start: start, end: start + parts[1].utf8.count)
+        #expect(try change.edit.apply(to: source).result.utf8.elementsEqual(result.utf8))
+    }
+
+    @Test func nulCharactersNeverReachTheFile() async throws {
+        let page = try await Page("x\r\n")
+        defer { page.close() }
+        try await page.place(at: "x", plus: 1)
+        try await page.type("a\0")
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("b\0c\n\0d", forType: .string)
+        try await page.edit { page.textView.paste(from: pasteboard) }
+        try await page.edit { _ = page.editor.drop("\0e", at: 0, moving: false) }
+        #expect(page.source.utf8.elementsEqual("exabc\r\nd\r\n".utf8))
+        _ = try MarkdownFile(data: try await page.save())
+    }
+
+    /// Focus dimming, find highlights and the selection all recolour text after it is drawn
+    /// clear, so what is hidden has to have nothing to show in any colour.
+    @Test func hiddenCharactersHaveNothingToShow() async throws {
+        let page = try await Page("""
+            # Head
+
+            - bullet
+              - nested
+            - [ ] open
+            - [x] done
+
+            1. number
+
+            > quote
+            > > nested
+
+            ![remote](https://example.com/x.png)
+
+            last
+
+            """)
+        defer { page.close() }
+        try await page.place(at: "last")
+        page.editor.options.focusMode = true
+        page.editor.perform(find: .showFindInterface)
+        page.editor.search(for: "e")
+        try await page.act { page.textView.selectAll(nil) }
+        let storage = try #require(page.textView.textStorage)
+        let text = storage.string as NSString
+        var hidden = 0
+        storage.enumerateAttributes(in: NSRange(location: 0, length: storage.length)) { attributes, range, _ in
+            guard (attributes[.foregroundColor] as? NSColor)?.alphaComponent == 0 else { return }
+            hidden += range.length
+            let font = attributes[.font] as? NSFont
+            let inked = text.substring(with: range).contains { !$0.isWhitespace }
+            #expect(!inked || (font?.pointSize ?? 1) < 1, "\(text.substring(with: range)) would show")
+        }
+        #expect(hidden >= 8)
+    }
+
+    private static let marked = "one **bold**\n\n[a link](Page.md) two\n"
+
+    /// Selects from the first block into the second, one of which is rendered.
+    private func selectAcrossBlocks() async throws -> Page {
+        let page = try await Page(Self.marked)
+        try await page.place(at: "one")
+        try await page.act { page.textView.selectAll(nil) }
+        return page
+    }
+
+    @Test func upperCaseAcrossBlocksLeavesTheMarks() async throws {
+        let page = try await selectAcrossBlocks()
+        defer { page.close() }
+        try await page.edit { page.textView.uppercaseWord(nil) }
+        #expect(page.source.utf8.elementsEqual(Self.marked.utf8))
+    }
+
+    @Test func servicesCannotWriteRenderedTextOverSource() async throws {
+        let page = try await selectAcrossBlocks()
+        defer { page.close() }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString(page.textView.string.uppercased(), forType: .string)
+        try await page.edit { _ = page.textView.readSelection(from: pasteboard) }
+        #expect(page.source.utf8.elementsEqual(Self.marked.utf8))
+        // The same request made directly, as any other rewriting command would.
+        try await page.edit {
+            let range = page.textView.selectedRange()
+            _ = page.textView.shouldChangeText(in: range, replacementString: page.textView.string.uppercased())
+        }
+        #expect(page.source.utf8.elementsEqual(Self.marked.utf8))
+    }
+
+    @Test func upperCaseKeepsEachLinesEnding() async throws {
+        let page = try await Page("one\ntwo\r\nthree\r\n\r\nend\r\n")
+        defer { page.close() }
+        try await page.place(at: "one")
+        try await page.act { page.textView.setSelectedRange(NSRange(location: 0, length: 14)) }
+        try await page.edit { page.textView.uppercaseWord(nil) }
+        #expect(page.source.utf8.elementsEqual("ONE\nTWO\r\nTHREE\r\n\r\nend\r\n".utf8))
     }
 }
 

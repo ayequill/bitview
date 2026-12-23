@@ -2,7 +2,9 @@ import AppKit
 import XCTest
 @testable import MDViewer
 
-/// Speed of the real view on a 1 MB document. `scripts/verify.sh` reads the `PERF` lines.
+/// Speed of the real view on a 1 MB document. `scripts/verify.sh` reads the `PERF` lines; the
+/// `PERFCPU` lines are the main thread's CPU time for the same steps, which a busy machine
+/// distorts less.
 @MainActor
 final class PerformanceTests: XCTestCase {
     private var folder: TemporaryFolder!
@@ -40,18 +42,28 @@ final class PerformanceTests: XCTestCase {
         CATransaction.flush()
     }
 
-    private func milliseconds(_ work: () throws -> Void) rethrows -> Double {
-        let start = DispatchTime.now().uptimeNanoseconds
+    private typealias Time = (wall: Double, cpu: Double)
+
+    private func milliseconds(_ work: () throws -> Void) rethrows -> Time {
+        let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         try work()
-        return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+        return (
+            Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1_000_000,
+            Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1_000_000)
     }
 
     private func percentile95(_ values: [Double]) -> Double {
         values.sorted()[Int((Double(values.count) * 0.95).rounded(.up)) - 1]
     }
 
-    private func report(_ metric: String, _ value: Double) {
-        print(String(format: "PERF %@ %.2f", metric, value))
+    private func report(_ metric: String, _ time: Time) {
+        print(String(format: "PERF %@ %.2f", metric, time.wall))
+        print(String(format: "PERFCPU %@ %.2f", metric, time.cpu))
+    }
+
+    private func report95(_ metric: String, _ times: [Time]) {
+        report(metric, (percentile95(times.map(\.wall)), percentile95(times.map(\.cpu))))
     }
 
     func testOpenOneMegabyte() throws {
@@ -62,8 +74,15 @@ final class PerformanceTests: XCTestCase {
         report("open_1mb", time)
     }
 
+    private func loaded(_ url: URL) async throws -> LivePageEditor {
+        let editor = try openOnScreen(url)
+        await editor.waitUntilLoaded()
+        draw(try XCTUnwrap(editor.view.window))
+        return editor
+    }
+
     func testKeystrokeP95() async throws {
-        let editor = try openOnScreen(try large())
+        let editor = try await loaded(try large())
         let window = try XCTUnwrap(editor.view.window)
         // A paragraph in the middle of the document.
         let source = editor.document.source
@@ -75,7 +94,7 @@ final class PerformanceTests: XCTestCase {
         draw(window)
         let before = editor.document.source.utf8.count
 
-        var times: [Double] = []
+        var times: [Time] = []
         for index in 0..<120 {
             let key = index % 6 == 5 ? " " : "a"
             times.append(milliseconds {
@@ -86,13 +105,13 @@ final class PerformanceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(editor.document.source.utf8.count, before + 120)
-        report("keystroke_p95", percentile95(times))
+        report95("keystroke_p95", times)
     }
 
     func testScrollStepP95() async throws {
-        let editor = try openOnScreen(try large())
+        let editor = try await loaded(try large())
         let window = try XCTUnwrap(editor.view.window)
-        var times: [Double] = []
+        var times: [Time] = []
         for _ in 0..<200 {
             let from = editor.clip.bounds.minY
             times.append(milliseconds {
@@ -103,6 +122,6 @@ final class PerformanceTests: XCTestCase {
             XCTAssertGreaterThan(editor.clip.bounds.minY, from)
             try await Task.sleep(for: .milliseconds(2))
         }
-        report("scroll_p95", percentile95(times))
+        report95("scroll_p95", times)
     }
 }

@@ -136,4 +136,42 @@ struct FileStateTests {
         #expect(document.problem == nil)
         #expect(controller.page.bar == nil)
     }
+
+    /// A repository file: its permissions allow writing, the sandbox does not.
+    @Test func sandboxRefusalKeepsTheTypingAndShowsThePermissionBar() async throws {
+        let url = URL(filePath: #filePath).appending(path: "../../../../Fixtures/sample/sample.md").standardizedFileURL
+        try #require(access(url.path, W_OK) != 0 && errno == EPERM, "the sandbox must refuse this write")
+        let original = try contents(of: url)
+        let (document, controller) = try openWithWindow(url)
+        defer {
+            document.updateChangeCount(.changeCleared)
+            document.close()
+        }
+        controller.showWindow(nil)
+        try await settle()
+
+        try await type("mine", in: controller)
+        // Long enough for AppKit's deferred lock check to raise its alert.
+        try await Task.sleep(for: .seconds(1))
+        #expect(controller.window?.attachedSheet == nil)
+        #expect(document.isDocumentEdited)
+        #expect(document.textStorage.string.hasSuffix("mine"))
+
+        #expect(await autosave(document) == false)
+        try await settle()
+        #expect(controller.window?.attachedSheet == nil)
+        #expect(controller.page.bar?.buttons.map(\.title) == ["Allow Access…"])
+        #expect(controller.window?.subtitle == "Edited, not saved")
+
+        // Save from the menu asks the same way, without an alert.
+        document.save(nil)
+        try await Task.sleep(for: .seconds(1))
+        #expect(controller.window?.attachedSheet == nil)
+        #expect(document.textStorage.string.hasSuffix("mine"))
+        #expect(try contents(of: url) == original)
+
+        document.undoManager?.undo()
+        try await settle()
+        #expect(document.textStorage.string == original)
+    }
 }

@@ -1,6 +1,6 @@
 import AppKit
 
-let application = NSApplication.shared
+let application = Application.shared
 // The first document controller made becomes the shared one.
 _ = DocumentController()
 // NSApplication holds its delegate weakly; this constant keeps it alive.

@@ -4,12 +4,12 @@ import MDViewerKit
 /// The find bar over the page (spec, section 5): search field with the count inside, previous
 /// and next, Replace and Done, and a second row for replacing.
 final class FindBar: NSView {
-    let searchField = NSSearchField()
+    let searchField: NSSearchField = SearchField()
     let countLabel = NSTextField(labelWithString: "")
     let steps = NSSegmentedControl()
     let replaceToggle = NSButton(title: "Replace", target: nil, action: nil)
     let doneButton = NSButton(title: "Done", target: nil, action: nil)
-    let replaceField = NSTextField()
+    let replaceField: NSTextField = ReplaceField()
     let replaceButton = NSButton(title: "Replace", target: nil, action: nil)
     let replaceAllButton = NSButton(title: "Replace All", target: nil, action: nil)
     private let replaceRow = NSStackView()
@@ -92,6 +92,18 @@ final class FindBar: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// A field editor registers with the window's undo manager unless its field gives it
+    /// another one. That one is the document's: searching would mark the file edited.
+    private final class SearchField: NSSearchField {
+        private let ownUndoManager = UndoManager()
+        @objc func undoManagerForTextView(_ view: NSTextView) -> UndoManager? { ownUndoManager }
+    }
+
+    private final class ReplaceField: NSTextField {
+        private let ownUndoManager = UndoManager()
+        @objc func undoManagerForTextView(_ view: NSTextView) -> UndoManager? { ownUndoManager }
     }
 
     /// The count, inside the search field.

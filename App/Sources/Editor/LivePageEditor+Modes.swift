@@ -7,10 +7,9 @@ extension LivePageEditor {
     // MARK: Typewriter
 
     /// The empty room that lets the first and last lines reach the typewriter position.
-    var typewriterInsets: (top: CGFloat, bottom: CGFloat) {
+    var typewriterRoom: (top: CGFloat, bottom: CGFloat) {
         guard options.typewriterMode, let theme else { return (0, 0) }
-        let toolbar = max(scrollView.contentInsets.top, clip.contentInsets.top) - scrollView.additionalSafeAreaInsets.top
-        let height = clip.bounds.height - max(0, toolbar) - topInset - findHeight
+        let height = clip.bounds.height - visibleTopInset
         let position = theme.typewriterMode.caretPosition
         let line = theme[TextRole.body].lineHeight
         return (

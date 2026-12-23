@@ -412,7 +412,8 @@ extension AttributedRenderer {
         }
         let placeholder = placeholder(for: location, alt: alt)
         // The title is in the string, unseen, for VoiceOver and copying.
-        let font = theme[.placeholderTitle].font
+        // Too small to see even when dimming recolours it.
+        let font = NSFont.systemFont(ofSize: 0.01)
         let text = NSMutableAttributedString(string: placeholder.title.string, attributes: [
             .font: font, .foregroundColor: NSColor.clear,
         ])

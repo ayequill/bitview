@@ -53,6 +53,16 @@ struct MarkdownFileTests {
         #expect(throws: MarkdownFileError.self) { try MarkdownFile(data: data) }
     }
 
+    @Test(arguments: [
+        [0x23, 0x00, 0x20, 0x00],  // UTF-16 LE
+        [0x00, 0x23, 0x00, 0x20],  // UTF-16 BE
+        [0x23, 0x00, 0x00, 0x00],  // UTF-32 LE
+        [0x00, 0x00, 0x00, 0x23],  // UTF-32 BE
+    ] as [[UInt8]])
+    func rejectsZeroBytesWithoutAByteOrderMark(bytes: [UInt8]) {
+        #expect(throws: MarkdownFileError.self) { try MarkdownFile(data: Data(bytes)) }
+    }
+
     @Test func corpusIsPresent() {
         #expect(names(in: "roundtrip").count >= 16)
         #expect(names(in: "invalid").count >= 3)

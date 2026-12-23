@@ -7,6 +7,8 @@ struct FindState {
     var query = ""
     /// Hits in the Markdown source, in UTF-16 units, in order.
     var matches: [NSRange] = []
+    /// The text they were found in. After a change they are stale until searched again.
+    var revision = 0
     var current: Int?
 }
 
@@ -16,7 +18,7 @@ extension LivePageEditor {
     var findHeight: CGFloat { find.bar?.height ?? 0 }
 
     func canPerform(find action: NSTextFinder.Action) -> Bool {
-        guard content != nil else { return false }
+        guard content != nil, loading == nil else { return false }
         switch action {
         case .showFindInterface, .nextMatch, .previousMatch, .hideFindInterface: return true
         case .showReplaceInterface: return content?.isEditable == true
@@ -136,8 +138,12 @@ extension LivePageEditor {
         if hadFocus { takeFocus() }
     }
 
-    /// Done or Esc: the current hit becomes the selection, which makes its block active.
     @objc private func doneFinding(_ sender: Any?) {
+        finishFinding()
+    }
+
+    /// Done or Esc: the current hit becomes the selection, which makes its block active.
+    func finishFinding() {
         let hit = find.current.map { find.matches[$0] }
         closeFindBar()
         takeFocus()
@@ -178,6 +184,7 @@ extension LivePageEditor {
     /// Searches as the user types; the current hit is the first one at or below the top.
     func search(for query: String) {
         find.query = query
+        find.revision = session.revision
         find.matches = matches(of: query)
         let top = document.source.utf16Offset(utf8: topSourceOffset())
         find.current = find.matches.isEmpty ? nil : find.matches.firstIndex { $0.location >= top } ?? 0
@@ -188,6 +195,7 @@ extension LivePageEditor {
     func refreshFind() {
         guard find.bar != nil else { return }
         let previous = find.current.map { find.matches[$0].location }
+        find.revision = session.revision
         find.matches = matches(of: find.query)
         find.current = previous.flatMap { location in
             find.matches.firstIndex { $0.location >= location } ?? (find.matches.isEmpty ? nil : 0)
@@ -224,8 +232,9 @@ extension LivePageEditor {
         let top = clip.bounds.minY + visibleTopInset
         guard rect.minY < top || rect.maxY > clip.bounds.maxY else { return }
         let height = clip.bounds.height - visibleTopInset
-        animateScroll(
-            toY: rect.minY - visibleTopInset - height / 3, duration: theme?.motion.findStep.duration, within: 1)
+        jump(
+            toSource: document.source.utf8Offset(utf16: find.matches[current].location), to: visibleTopInset + height / 3,
+            duration: theme?.motion.findStep.duration, within: 1)
     }
 
     /// The system's wrap sign, shown for a moment.
@@ -289,7 +298,7 @@ extension LivePageEditor {
 
     /// The hits near the visible part of the page.
     func visibleHits() -> [(range: NSRange, isCurrent: Bool)] {
-        guard find.bar != nil, !find.matches.isEmpty, page != nil,
+        guard find.bar != nil, !find.matches.isEmpty, find.revision == session.revision, page != nil,
               let layout = textView.textLayoutManager, let content = layout.textContentManager,
               let viewport = layout.textViewportLayoutController.viewportRange
         else { return [] }
@@ -314,6 +323,8 @@ extension LivePageEditor {
     // MARK: Replacing
 
     @objc private func replaceCurrent(_ sender: Any?) {
+        // Composed text moves the hits, so it goes in first.
+        commitPendingText()
         guard let current = find.current, let bar = find.bar else { return }
         let match = find.matches[current]
         let source = document.source
@@ -328,9 +339,11 @@ extension LivePageEditor {
 
     /// One undo step for every hit.
     @objc private func replaceAll(_ sender: Any?) {
+        commitPendingText()
         guard let bar = find.bar, let first = find.matches.first, let last = find.matches.last, let content else { return }
         let text = content.text.string as NSString
-        let replacement = bar.replaceField.stringValue
+        // Only the new text takes the file's line ending; what lies between hits stays as it is.
+        let replacement = session.withLineEndings(bar.replaceField.stringValue)
         var joined = ""
         var from = first.location
         for match in find.matches {
@@ -339,7 +352,9 @@ extension LivePageEditor {
         }
         let source = document.source
         let start = source.utf8Offset(utf16: first.location)
-        replace(ByteRange(offset: start, length: source.utf8Offset(utf16: NSMaxRange(last)) - start), with: joined)
+        replace(
+            ByteRange(offset: start, length: source.utf8Offset(utf16: NSMaxRange(last)) - start), with: joined,
+            keepingLineEndings: true)
     }
 }
 

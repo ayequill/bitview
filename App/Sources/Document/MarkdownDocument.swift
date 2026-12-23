@@ -52,15 +52,27 @@ final class MarkdownDocument: NSDocument {
 
     /// Whether the text on screen differs from what is on disk.
     var hasUnsavedText: Bool {
-        file.data(for: textStorage.string) != (diskData ?? Data())
+        // Nothing on disk holds a deleted file's text any more.
+        if problem == .deleted, textStorage.length > 0 { return true }
+        return file.data(for: textStorage.string) != (diskData ?? Data())
+    }
+
+    /// Unsaved text that saving cannot take care of, so closing and quitting have to ask.
+    var mustAskBeforeClosing: Bool {
+        (problem != nil || isOutOfReach) && hasUnsavedText
+    }
+
+    /// Text still being composed by an input method belongs to the document too.
+    private func commitPendingText() {
+        if pageController?.editor.commitPendingText() == true { updateChangeCount(.changeDone) }
     }
 
     var subtitle: String {
         if case .needsPermission = problem { return "Edited, not saved" }
         if saveFailed { return "Edited, not saved" }
         if wasJustUpdated { return "Updated just now" }
-        // AppKit writes "Edited" in the title bar itself.
-        return isFileLocked ? "Locked" : ""
+        // AppKit writes "Edited" and "Locked" in the title bar itself.
+        return ""
     }
 
     /// Locked by the file system, as opposed to merely out of the sandbox's reach.
@@ -73,20 +85,63 @@ final class MarkdownDocument: NSDocument {
         return permissions & (isOwner ? 0o200 : 0o022) == 0
     }
 
-    /// Lets autosave reach `save` for a file the sandbox alone keeps out of reach, so the folder
-    /// can be asked for. This is not enough: AppKit still shows its own "no permission to write"
-    /// alert at the first edit of such a file.
-    override func presentError(_ error: any Error, modalFor window: NSWindow, delegate: Any?, didPresent selector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        Swift.print("DBG present \((error as NSError).domain) \((error as NSError).code) locked=\(isLocked)")
-        Thread.callStackSymbols.prefix(20).forEach { Swift.print("DBG \($0)") }
-        super.presentError(error, modalFor: window, delegate: delegate, didPresent: selector, contextInfo: contextInfo)
+    // MARK: Files out of the sandbox's reach
+
+    /// AppKit treats a file it cannot write as locked: at the first edit it offers only Duplicate
+    /// or Cancel. When only the sandbox is in the way, the folder can still be granted, so the
+    /// document must take the edit and fail at save time instead.
+    private var isOutOfReach: Bool {
+        guard let fileURL, !isFileLocked else { return false }
+        return !FileManager.default.isWritableFile(atPath: fileURL.path)
     }
 
-    override func checkAutosavingSafety() throws {
-        Swift.print("DBG check locked=\(isLocked) edited=\(isDocumentEdited)")
-        Thread.callStackSymbols.prefix(8).forEach { Swift.print("DBG chk \($0)") }
-        if let fileURL, !isFileLocked, !FileManager.default.isWritableFile(atPath: fileURL.path) { return }
-        try super.checkAutosavingSafety()
+    /// Save would raise the same alert. Try the write and let the bar ask for the folder.
+    override func save(_ sender: Any?) {
+        guard isOutOfReach else { return super.save(sender) }
+        if isDocumentEdited { retrySave() }
+    }
+
+    /// AppKit runs its lock check from the undo manager it observes. A file out of reach gets
+    /// one it does not observe, and the document counts the changes itself.
+    private var ownUndoManager: UndoManager?
+    private var checkedURL: URL?
+
+    override var undoManager: UndoManager? {
+        get {
+            if ownUndoManager == nil, fileURL != checkedURL {
+                checkedURL = fileURL
+                if isOutOfReach { ownUndoManager = countingUndoManager() }
+            }
+            return ownUndoManager ?? super.undoManager
+        }
+        set { super.undoManager = newValue }
+    }
+
+    private func countingUndoManager() -> UndoManager {
+        let manager = UndoManager()
+        let center = NotificationCenter.default
+        for (name, selector) in [
+            (Notification.Name.NSUndoManagerDidCloseUndoGroup, #selector(didCloseUndoGroup)),
+            (.NSUndoManagerDidUndoChange, #selector(didUndo)),
+            (.NSUndoManagerDidRedoChange, #selector(didRedo)),
+        ] {
+            center.addObserver(self, selector: selector, name: name, object: manager)
+        }
+        return manager
+    }
+
+    @objc private func didCloseUndoGroup(_ notification: Notification) {
+        guard let manager = ownUndoManager, manager.groupingLevel == 0, !manager.isUndoing, !manager.isRedoing
+        else { return }
+        updateChangeCount(.changeDone)
+    }
+
+    @objc private func didUndo(_ notification: Notification) {
+        updateChangeCount(.changeUndone)
+    }
+
+    @objc private func didRedo(_ notification: Notification) {
+        updateChangeCount(.changeRedone)
     }
 
     private func stateDidChange() {
@@ -114,6 +169,8 @@ final class MarkdownDocument: NSDocument {
     }
 
     override func data(ofType typeName: String) throws -> Data {
+        // The next keystroke after a save starts a new undo step, which marks the document edited.
+        pageController?.editor.endTypingRun()
         let data = file.data(for: textStorage.string)
         dataBeingSaved = data
         return data
@@ -165,54 +222,67 @@ final class MarkdownDocument: NSDocument {
         guard var url = fileURL else { return }
         let manager = FileManager.default
         if Self.isInTrash(url) {
-            problem = .deleted
+            markDeleted()
             return
         }
         if !manager.fileExists(atPath: url.path) {
             guard let movedTo, manager.fileExists(atPath: movedTo.path), !Self.isInTrash(movedTo) else {
-                problem = .deleted
+                markDeleted()
                 return
             }
             fileURL = movedTo
             url = movedTo
         }
-        guard let disk = try? Data(contentsOf: url) else { return }
-        if problem == .deleted { problem = nil }
+        guard let (disk, modified) = try? Self.readDisk(url) else { return }
+        let reappeared = problem == .deleted
+        if reappeared { problem = nil }
         if disk == diskData {
             if problem == .changedOnDisk { problem = nil }
-            adoptModificationDate(of: url)
+            fileModificationDate = modified
+            if reappeared, file.data(for: textStorage.string) == disk { updateChangeCount(.changeCleared) }
             return
         }
+        commitPendingText()
         let current = file.data(for: textStorage.string)
         if disk == current {
             diskData = disk
-            adoptModificationDate(of: url)
+            fileModificationDate = modified
             problem = nil
             updateChangeCount(.changeCleared)
         } else if current == diskData, let newFile = try? MarkdownFile(data: disk) {
             // Earlier undo steps describe text that is gone.
             undoManager?.removeAllActions()
-            load(newFile, from: url)
+            load(newFile, modified: modified)
             flashUpdated()
         } else {
             problem = .changedOnDisk
         }
     }
 
+    private func markDeleted() {
+        guard problem != .deleted else { return }
+        problem = .deleted
+        // Marks the document edited, so closing and quitting ask.
+        if textStorage.length > 0 { updateChangeCount(.changeReadOtherContents) }
+    }
+
+    /// The date is read before the bytes: a write in between then still looks newer than
+    /// what was read.
+    private static func readDisk(_ url: URL) throws -> (Data, Date?) {
+        let modified = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+        return (try Data(contentsOf: url), modified)
+    }
+
     private static func isInTrash(_ url: URL) -> Bool {
         url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
     }
 
-    /// Tells AppKit this version of the file is known, so it does not warn about it.
-    private func adoptModificationDate(of url: URL) {
-        fileModificationDate = try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
-    }
-
-    private func load(_ newFile: MarkdownFile, from url: URL) {
+    /// `modified` tells AppKit this version of the file is known, so it does not warn about it.
+    private func load(_ newFile: MarkdownFile, modified: Date?) {
         file = newFile
         diskData = newFile.data
         setText(newFile.text)
-        adoptModificationDate(of: url)
+        fileModificationDate = modified
         problem = nil
         saveFailed = false
         updateChangeCount(.changeCleared)
@@ -230,10 +300,12 @@ final class MarkdownDocument: NSDocument {
     /// The changed-on-disk bar's `Use Version on Disk`. Undo brings the edits back.
     func useVersionOnDisk() {
         guard let fileURL else { return }
+        commitPendingText()
         do {
-            let newFile = try MarkdownFile(data: Data(contentsOf: fileURL))
+            let (disk, modified) = try Self.readDisk(fileURL)
+            let newFile = try MarkdownFile(data: disk)
             let edited = textStorage.string
-            load(newFile, from: fileURL)
+            load(newFile, modified: modified)
             undoManager?.registerUndo(withTarget: self) { document in
                 MainActor.assumeIsolated { document.restore(edited) }
             }
@@ -249,19 +321,52 @@ final class MarkdownDocument: NSDocument {
             MainActor.assumeIsolated { document.restore(current) }
         }
         setText(text)
+        // What is on screen is no longer what was read from disk.
+        updateChangeCount(.changeReadOtherContents)
+    }
+
+    /// Stores the file's current contents as a version of it, for Revert To.
+    static var keepVersion: (URL) throws -> Void = { url in
+        try NSFileVersion.addOfItem(at: url, withContentsOf: url, options: [])
     }
 
     /// The changed-on-disk bar's `Keep Mine`: the disk version stays in Revert To.
     func keepMine() {
-        guard let fileURL, let fileType else { return }
+        guard let fileURL else { return }
         do {
-            try NSFileVersion.addOfItem(at: fileURL, withContentsOf: fileURL, options: [])
-            diskData = try Data(contentsOf: fileURL)
+            let (disk, modified) = try Self.readDisk(fileURL)
+            do {
+                try Self.keepVersion(fileURL)
+            } catch {
+                return askToReplace(disk, modified: modified)
+            }
+            overwrite(disk, modified: modified)
         } catch {
             presentError(error)
-            return
         }
-        adoptModificationDate(of: fileURL)
+    }
+
+    /// Some volumes keep no versions; the other one is then replaced only if the user says so.
+    private func askToReplace(_ disk: Data, modified: Date?) {
+        guard let window = windowForSheet else { return }
+        let alert = NSAlert()
+        alert.messageText = "The version on disk can’t be kept"
+        alert.informativeText = "This volume does not keep versions. Saving yours replaces the other one for good."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            alert.window.orderOut(nil)
+            overwrite(disk, modified: modified)
+        }
+    }
+
+    /// Saves over `disk`, the other version that was just dealt with. A newer one is not
+    /// overwritten: saving compares again.
+    private func overwrite(_ disk: Data, modified: Date?) {
+        guard let fileURL, let fileType else { return }
+        diskData = disk
+        fileModificationDate = modified
         problem = nil
         save(to: fileURL, ofType: fileType, for: .saveOperation) { [weak self] error in
             MainActor.assumeIsolated { self?.present(saveError: error) }
@@ -279,17 +384,24 @@ final class MarkdownDocument: NSDocument {
         if inPlace {
             // Unsaved edits never silently replace a change made elsewhere, and never
             // silently recreate a deleted file.
-            if !FileManager.default.fileExists(atPath: url.path) {
-                problem = .deleted
+            if !FileManager.default.fileExists(atPath: url.path) || Self.isInTrash(url) {
+                markDeleted()
                 if saveOperation == .saveOperation { saveAs(nil) }
                 return completionHandler(CocoaError(.userCancelled))
             }
-            if let disk = try? Data(contentsOf: url), disk != diskData {
-                checkDisk()
-                return completionHandler(CocoaError(.userCancelled))
+            do {
+                let (disk, modified) = try Self.readDisk(url)
+                if disk != diskData {
+                    checkDisk()
+                    return completionHandler(CocoaError(.userCancelled))
+                }
+                if problem == .changedOnDisk { problem = nil }
+                fileModificationDate = modified
+            } catch {
+                // Without seeing what is there, it must not be replaced.
+                saveFailed = true
+                return completionHandler(error)
             }
-            if problem == .changedOnDisk { problem = nil }
-            adoptModificationDate(of: url)
         }
         super.save(to: url, ofType: typeName, for: saveOperation) { error in
             let result = MainActor.assumeIsolated {
@@ -367,7 +479,8 @@ final class MarkdownDocument: NSDocument {
         withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?,
         contextInfo: UnsafeMutableRawPointer?
     ) {
-        guard let problem, hasUnsavedText, let window = windowForSheet, let shouldCloseSelector else {
+        commitPendingText()
+        guard mustAskBeforeClosing, let fileURL, let window = windowForSheet, let shouldCloseSelector else {
             return super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
         }
         let target = delegate as AnyObject
@@ -387,14 +500,16 @@ final class MarkdownDocument: NSDocument {
             switch response {
             case .alertFirstButtonReturn:
                 alert.window.orderOut(nil)
-                if case .needsPermission(let folder) = problem {
-                    FolderAccess.request(folder, for: window) { self.retrySave(then: answer) }
-                } else {
+                if problem == .changedOnDisk || problem == .deleted {
                     // Saving over another version, or to a deleted file, needs a name.
                     closeAnswer = answer
                     runModalSavePanel(
                         for: .saveAsOperation, delegate: self,
                         didSave: #selector(document(_:didSave:contextInfo:)), contextInfo: nil)
+                } else {
+                    FolderAccess.request(folderNeedingAccess(for: fileURL), for: window) { granted in
+                        if granted { self.retrySave(then: answer) } else { answer(false) }
+                    }
                 }
             case .alertThirdButtonReturn:
                 updateChangeCount(.changeCleared)

@@ -11,8 +11,11 @@ final class PageTextView: QuoinTextView {
     private(set) var isTrackingMouse = false
     /// True while an input method's text sits in the view, not yet in the source.
     private(set) var isComposing = false
-    /// True while the marked text is being taken out; AppKit calls back during it.
+    /// AppKit calls `insertText` from inside its own marked text methods; these say when.
+    private var isMarking = false
     private var isFinishingComposition = false
+    /// True while `insertText` runs: typing, paste, dictation.
+    private(set) var isInserting = false
 
     static func makeScrollable(_ scrollView: NSScrollView) -> PageTextView {
         let content = NSTextContentStorage()
@@ -24,6 +27,8 @@ final class PageTextView: QuoinTextView {
         layout.textContainer = container
 
         let textView = PageTextView(frame: .zero, textContainer: container)
+        // Writing Tools rewrites the rendered page and need not ask before it does.
+        textView.writingToolsBehavior = .none
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -34,12 +39,31 @@ final class PageTextView: QuoinTextView {
         return textView
     }
 
+    // MARK: Layout
+
+    /// Extra room above the first line and below the last, for typewriter mode.
+    var extraSpace: (top: CGFloat, bottom: CGFloat) = (0, 0)
+
+    /// Applies `extraSpace`, also after the theme has set the page's own padding.
+    func layOutExtraSpace() {
+        guard let page = theme?.page else { return }
+        let height = (page.paddingTop + page.paddingBottom + extraSpace.top + extraSpace.bottom) / 2
+        if textContainerInset.height != height { textContainerInset = NSSize(width: 0, height: height) }
+        needsDisplay = true
+    }
+
+    override var textContainerOrigin: NSPoint {
+        var origin = super.textContainerOrigin
+        origin.y += extraSpace.top
+        return origin
+    }
+
     // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let page, !hasPageButton(at: point) else { return super.mouseDown(with: event) }
-        page.commitComposition()
+        page.commitPendingText()
         if page.handleClick(at: point, command: event.modifierFlags.contains(.command)) { return }
         isTrackingMouse = true
         super.mouseDown(with: event)
@@ -92,44 +116,62 @@ final class PageTextView: QuoinTextView {
 
     // MARK: Input methods
 
+    /// Throws marked text away.
+    func discardComposition() {
+        guard isComposing else { return }
+        finishComposition(inserting: "")
+        inputContext?.discardMarkedText()
+    }
+
     /// Writes marked text as it stands.
     func commitComposition() {
         if isComposing { unmarkText() }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard !isFinishingComposition else { return }
         var replacement = replacementRange
         if !isComposing {
             guard let page, page.beginComposition(replacing: replacementRange) else { return }
             isComposing = true
             replacement = NSRange(location: NSNotFound, length: 0)
         }
+        isMarking = true
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacement)
+        isMarking = false
         // Cancelled: the view is back to what the source holds.
         if !hasMarkedText() { finishComposition(inserting: "") }
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
         guard !isFinishingComposition else { return }
-        guard isComposing else { return super.insertText(string, replacementRange: replacementRange) }
+        guard isComposing, !isMarking else {
+            isInserting = true
+            super.insertText(string, replacementRange: replacementRange)
+            isInserting = false
+            return
+        }
         finishComposition(inserting: (string as? NSAttributedString)?.string ?? string as? String ?? "")
     }
 
     override func unmarkText() {
-        guard isComposing, !isFinishingComposition, hasMarkedText() else { return super.unmarkText() }
+        guard !isFinishingComposition else { return }
+        guard isComposing, hasMarkedText() else { return super.unmarkText() }
         finishComposition(inserting: (string as NSString).substring(with: markedRange()))
     }
 
     /// Takes the marked text out of the view again and writes `text` through the source.
     private func finishComposition(inserting text: String) {
-        let marked = markedRange()
-        // Until the view matches the page again, its changes are not the user's.
+        // Until the view matches the page again, its changes are not the user's. Meanwhile
+        // the input method may call back with the text it thinks it is committing.
         page?.busy += 1
         isFinishingComposition = true
-        super.unmarkText()
-        if marked.location != NSNotFound, marked.length > 0 {
-            textStorage?.replaceCharacters(in: marked, with: "")
+        if hasMarkedText() {
+            super.setMarkedText(
+                "", selectedRange: NSRange(location: 0, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0))
         }
+        super.unmarkText()
         isFinishingComposition = false
         isComposing = false
         page?.busy -= 1
@@ -173,6 +215,45 @@ final class PageTextView: QuoinTextView {
         let moves = sender.draggingSource as? NSTextView === self
             && sender.draggingSourceOperationMask.contains(.move) && !NSEvent.modifierFlags.contains(.option)
         return page.drop(text, at: characterIndexForInsertion(at: point), moving: moves)
+    }
+
+    // MARK: Rewriting the selection
+
+    // Case changes and Services make new text out of what the page shows. They are offered
+    // only where that is the source itself.
+
+    private var selectionIsSource: Bool { page?.mapsExactly(selectedRange()) ?? false }
+
+    override func uppercaseWord(_ sender: Any?) {
+        if selectionIsSource { super.uppercaseWord(sender) }
+    }
+
+    override func lowercaseWord(_ sender: Any?) {
+        if selectionIsSource { super.lowercaseWord(sender) }
+    }
+
+    override func capitalizeWord(_ sender: Any?) {
+        if selectionIsSource { super.capitalizeWord(sender) }
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        let changesCase = [
+            #selector(uppercaseWord(_:)), #selector(lowercaseWord(_:)), #selector(capitalizeWord(_:)),
+        ].contains(item.action)
+        if changesCase, !selectionIsSource { return false }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func validRequestor(
+        forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?
+    ) -> Any? {
+        if returnType != nil, !selectionIsSource { return nil }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    /// A Service handing text back.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        selectionIsSource && super.readSelection(from: pboard, type: type)
     }
 
     // MARK: Find

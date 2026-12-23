@@ -206,7 +206,7 @@ final class DocumentWindowController: NSWindowController {
                 buttons: [
                     .init(title: "Allow Access…") { [weak self, weak document] in
                         guard let window = self?.window else { return }
-                        FolderAccess.request(folder, for: window) { document?.retrySave() }
+                        FolderAccess.request(folder, for: window) { if $0 { document?.retrySave() } }
                     },
                 ])
         }
@@ -707,10 +707,10 @@ extension DocumentWindowController: PageEditorDelegate {
 
     func pageEditor(_ editor: any PageEditor, needsAccessTo folder: URL) {
         guard let window else { return }
-        FolderAccess.request(folder, for: window) { [weak self] in
-            // Reading again lets the images load.
-            guard let self, let document = markdownDocument else { return }
-            editor.replaceText(document.textStorage.string)
-        }
+        FolderAccess.request(folder, for: window) { [weak self] in if $0 { self?.imageAccessGranted() } }
+    }
+
+    func imageAccessGranted() {
+        editor.reloadImages()
     }
 }

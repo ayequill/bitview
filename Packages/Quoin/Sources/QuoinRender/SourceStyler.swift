@@ -174,6 +174,18 @@ extension AttributedRenderer {
                 let kern = (CGFloat(listDepth) * theme.blocks.list.nestedIndent - natural) / CGFloat(prefix.spaces)
                 lineText.addAttribute(.kern, value: kern, range: spaces)
             }
+            // A nested quote's outer marks each take one indent, so the inner
+            // rules fall between the marks and not through them.
+            if prefix.quoteDepth > 1 {
+                let string = lineText.string as NSString
+                let carets = (0..<prefix.length).filter { string.character(at: $0) == 0x3E }
+                for (mark, next) in zip(carets, carets.dropFirst()) {
+                    let pair = NSRange(location: mark, length: next - mark)
+                    let natural = lineText.attributedSubstring(from: pair).size().width
+                    lineText.addAttribute(.kern, value: theme.blocks.quote.nestedIndent - natural,
+                                          range: NSRange(location: next - 1, length: 1))
+                }
+            }
             let hang = prefix.length == 0 ? 0 : lineText.attributedSubstring(
                 from: NSRange(location: 0, length: prefix.length)).size().width
             let result = sourceLine(lineText, style: lineStyle, lineHeight: height, context: lineContext, hang: hang)

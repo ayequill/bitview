@@ -39,6 +39,12 @@ final class LivePageEditor: NSViewController, PageEditor {
     private var diagramRedraw: Task<Void, Never>?
     private var needsRender = false
     private let placeholder = NSTextField(labelWithString: "Start writing")
+    /// Set while only the top of a large document is on the page.
+    private(set) var loading: Task<Void, Never>?
+    /// The scroll location asked for before the whole document was there.
+    private var pendingScrollLocation: Int?
+    /// Above this many bytes, the first screens show before the rest is parsed.
+    private static let progressiveSize = 200_000
 
     var find = FindState()
     /// Whether focus or find colours lie over the page.
@@ -93,7 +99,7 @@ final class LivePageEditor: NSViewController, PageEditor {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        updateInsets()
+        updateInsets(layingOut: true)
         layOutPlaceholder()
         layOutFindBar()
     }
@@ -112,26 +118,118 @@ final class LivePageEditor: NSViewController, PageEditor {
         isShowing = false
         ensureTheme()
         makeRenderer()
-        session = makeSession(content.text.string)
         isEditing = false
         textView.isEditable = false
         anchor = 0
         head = 0
-        discardRendering()
-        render(activeUnit: nil)
+        loading?.cancel()
+        loading = nil
+        pendingScrollLocation = nil
+
+        // The engine reads the bytes directly, which a bridged string would have to copy.
+        var source = content.text.string
+        source.makeContiguousUTF8()
+        if source.utf8.count > Self.progressiveSize, let renderer {
+            showTop(of: source, then: renderer)
+        } else {
+            adopt(DocumentSession(text: source))
+            discardRendering()
+            render(activeUnit: nil)
+        }
         select(NSRange(location: 0, length: 0))
         scrollToTop()
         currentHeading = nil
         updateOutline()
     }
 
-    private func makeSession(_ source: String) -> DocumentSession {
-        // The engine reads the bytes directly, which a bridged string would have to copy.
-        var source = source
-        source.makeContiguousUTF8()
-        let session = DocumentSession(text: source)
+    private func adopt(_ new: DocumentSession) {
+        session = new
         session.onReparse = { [weak self] _ in self?.rerenderKeepingPlace() }
-        return session
+    }
+
+    // MARK: Large documents
+
+    /// The first screens now, the whole document as soon as it is ready off the main thread.
+    /// Until then the page is for reading.
+    private func showTop(of source: String, then renderer: AttributedRenderer) {
+        adopt(DocumentSession(text: Self.top(of: source)))
+        discardRendering()
+        render(activeUnit: nil)
+        loading = Task { [weak self] in
+            let prepared = await Self.prepare(source, with: renderer)
+            guard !Task.isCancelled, let self else { return }
+            finishLoading(prepared)
+        }
+    }
+
+    /// About the first 32 KB, ending at a blank line outside a code fence.
+    private static func top(of source: String) -> String {
+        var end = source.startIndex
+        var fence: Character?
+        var size = 0
+        while end < source.endIndex {
+            let lineEnd = source[end...].firstIndex(where: \.isNewline) ?? source.endIndex
+            let line = source[end..<lineEnd].drop { $0 == " " }
+            size += source.utf8.distance(from: end, to: lineEnd) + 1
+            end = lineEnd < source.endIndex ? source.index(after: lineEnd) : lineEnd
+            if let open = fence {
+                if line.hasPrefix(String(repeating: open, count: 3)) { fence = nil }
+            } else if line.hasPrefix("```") || line.hasPrefix("~~~") {
+                fence = line.first
+            } else if size > 32_000, line.isEmpty {
+                break
+            }
+            if size > 200_000 { break }
+        }
+        return String(source[..<end])
+    }
+
+    private struct Prepared: @unchecked Sendable {
+        let document: QuoinDocument
+        let page: RenderedDocument
+        let cache: [BlockID: NSAttributedString]
+        let theme: ResolvedTheme
+        let folder: URL?
+    }
+
+    @concurrent
+    private static func prepare(_ source: String, with renderer: AttributedRenderer) async -> Prepared {
+        let document = MarkdownConverter.parse(source)
+        var cache: [BlockID: NSAttributedString] = [:]
+        var preview: HeldPreview?
+        let page = renderer.render(document, activeUnit: nil, cache: &cache, preview: &preview)
+        return Prepared(document: document, page: page, cache: cache, theme: renderer.theme, folder: renderer.baseURL)
+    }
+
+    private func finishLoading(_ prepared: Prepared) {
+        loading = nil
+        guard let storage = textView.textStorage else { return }
+        let top = topSourceOffset()
+        let y = screenY(ofSource: top)
+        adopt(DocumentSession(document: prepared.document))
+        if prepared.theme == theme, prepared.folder == documentFolder {
+            cache = prepared.cache
+            busy += 1
+            storage.setAttributedString(prepared.page.attributed)
+            busy -= 1
+            page = prepared.page
+            decorate()
+        } else {
+            discardRendering()
+            render(activeUnit: nil)
+        }
+        if let location = pendingScrollLocation {
+            pendingScrollLocation = nil
+            scrollLocation = location
+        } else if let y {
+            hold(top, at: y)
+        }
+        updateOutline()
+    }
+
+    /// Waits until the whole document is on the page.
+    func waitUntilLoaded() async {
+        await loading?.value
     }
 
     func replaceText(_ text: String) {
@@ -148,17 +246,20 @@ final class LivePageEditor: NSViewController, PageEditor {
         let caretColumn = head - (caretBlock?.range.offset ?? head)
 
         content.undoManager.removeAllActions(withTarget: self)
-        if content.text.string != text {
+        // `==` calls composed and decomposed accents equal; the file must not.
+        if !content.text.string.utf16.elementsEqual(text.utf16) {
             content.text.replaceCharacters(in: NSRange(location: 0, length: content.text.length), with: text)
         }
         var native = text
         native.makeContiguousUTF8()
+        loading?.cancel()
+        loading = nil
         _ = session.replaceText(native)
 
         func match(_ wanted: String?, near offset: Int) -> Block? {
             guard let wanted else { return nil }
             return document.blocks
-                .filter { source(of: $0) == wanted }
+                .filter { source(of: $0).utf8.elementsEqual(wanted.utf8) }
                 .min { abs($0.range.offset - offset) < abs($1.range.offset - offset) }
         }
 
@@ -181,6 +282,31 @@ final class LivePageEditor: NSViewController, PageEditor {
         }
         updateOutline()
         refreshFind()
+    }
+
+    // MARK: The document's calls
+
+    func endTypingRun() {
+        session.endTypingRun()
+    }
+
+    @discardableResult
+    func commitPendingText() -> Bool {
+        guard textView.isComposing else { return false }
+        // A step of its own, so that it is registered and the document is marked edited.
+        session.endTypingRun()
+        textView.commitComposition()
+        return true
+    }
+
+    func reloadImages() {
+        guard page != nil, loading == nil else { return }
+        commitPendingText()
+        holdingLine(of: isEditing ? head : nil) {
+            discardRendering()
+            render(activeUnit: isEditing ? document.activeUnit(at: head) : nil)
+            if isEditing { select() }
+        }
     }
 
     // MARK: Rendering
@@ -248,6 +374,7 @@ final class LivePageEditor: NSViewController, PageEditor {
         let top = page == nil ? nil : topSourceOffset()
         let y = top.flatMap { screenY(ofSource: $0) }
         textView.apply(theme)
+        textView.layOutExtraSpace()
         textView.linkTextAttributes = [:]
         placeholder.font = theme[TextRole.body].font
         placeholder.textColor = theme[ColorRole.textFaint]
@@ -340,9 +467,9 @@ final class LivePageEditor: NSViewController, PageEditor {
         return rect.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    /// The top of the page below the toolbar and any bar, in the scroll view's content inset.
+    /// The height of the toolbar and any bar over the top of the page.
     var visibleTopInset: CGFloat {
-        max(scrollView.contentInsets.top, clip.contentInsets.top) - typewriterInsets.top
+        max(scrollView.contentInsets.top, clip.contentInsets.top)
     }
 
     /// Where the line showing a source offset sits, from the top of the window's page.
@@ -414,8 +541,11 @@ final class LivePageEditor: NSViewController, PageEditor {
     /// Where a running scroll animation ends.
     private var animationTarget: CGFloat?
 
-    /// Scrolls to `y`, over `duration` when the distance is within `limit` window heights.
-    func animateScroll(toY y: CGFloat, duration: TimeInterval?, within limit: CGFloat) {
+    /// Scrolls to `y`, over `duration` when the distance is within `limit` window heights,
+    /// then runs `arrived`.
+    func animateScroll(
+        toY y: CGFloat, duration: TimeInterval?, within limit: CGFloat, arrived: (@MainActor () -> Void)? = nil
+    ) {
         var bounds = clip.bounds
         bounds.origin.y = y
         let target = clip.constrainBoundsRect(bounds).origin
@@ -423,8 +553,10 @@ final class LivePageEditor: NSViewController, PageEditor {
         guard let duration, distance > 0.5, distance <= limit * clip.bounds.height, view.window != nil,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         else {
+            animationTarget = nil
             clip.scroll(to: target)
             scrollView.reflectScrolledClipView(clip)
+            arrived?()
             return
         }
         animationTarget = target.y
@@ -437,7 +569,24 @@ final class LivePageEditor: NSViewController, PageEditor {
                 guard let self, self.animationTarget == target.y else { return }
                 self.animationTarget = nil
                 self.scrollView.reflectScrolledClipView(self.clip)
+                arrived?()
             }
+        }
+    }
+
+    /// Scrolls so the line showing `offset` ends up `screenY` below the top of the window's
+    /// page, however far away it is.
+    func jump(toSource offset: Int, to screenY: CGFloat, duration: TimeInterval?, within limit: CGFloat) {
+        // TextKit estimates the height of text it has not laid out. Up to this size it is
+        // quick to lay everything out, which makes every position exact.
+        if let layout = textView.textLayoutManager, textView.textStorage?.length ?? 0 < 200_000 {
+            layout.ensureLayout(for: layout.documentRange)
+            layout.textViewportLayoutController.layoutViewport()
+        }
+        guard let rect = lineRect(at: character(ofSource: offset)) else { return }
+        animateScroll(toY: rect.minY - screenY, duration: duration, within: limit) { [weak self] in
+            // The viewport is laid out now; correct what was estimated.
+            self?.hold(offset, at: screenY)
         }
     }
 
@@ -469,26 +618,38 @@ final class LivePageEditor: NSViewController, PageEditor {
         didSet { if topInset != oldValue { updateInsets() } }
     }
 
-    /// The page never moves when a bar or a mode changes the insets; it gains scrolling room.
-    func updateInsets() {
-        let typewriter = typewriterInsets
-        let insets = NSEdgeInsets(top: topInset + findHeight + typewriter.top, left: 0, bottom: typewriter.bottom, right: 0)
-        let old = scrollView.additionalSafeAreaInsets
-        guard insets.top != old.top || insets.bottom != old.bottom else { return }
-        let origin = clip.bounds.origin
-        scrollView.additionalSafeAreaInsets = insets
-        view.layoutSubtreeIfNeeded()
-        clip.scroll(to: origin)
-        scrollView.reflectScrolledClipView(clip)
+    /// The page never moves when a bar or a mode adds room above it.
+    func updateInsets(layingOut: Bool = false) {
+        let top = topInset + findHeight
+        if scrollView.additionalSafeAreaInsets.top != top {
+            let origin = clip.bounds.origin
+            scrollView.additionalSafeAreaInsets = NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+            if !layingOut { view.layoutSubtreeIfNeeded() }
+            clip.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clip)
+        }
+        let room = typewriterRoom
+        guard room.top != textView.extraSpace.top || room.bottom != textView.extraSpace.bottom else { return }
+        let shift = room.top - textView.extraSpace.top
+        textView.extraSpace = room
+        textView.layOutExtraSpace()
+        textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        scroll(toY: clip.bounds.minY + shift)
     }
 
     var scrollLocation: Int {
         get {
+            if let pendingScrollLocation { return pendingScrollLocation }
             // In the empty space above the first block there is nothing to remember.
             guard clip.bounds.minY + visibleTopInset >= theme?.page.paddingTop ?? 60 else { return 0 }
             return document.source.utf16Offset(utf8: topSourceOffset())
         }
         set {
+            // Past the top that is showing: go there once everything is.
+            if loading != nil, newValue > document.source.utf16.count {
+                pendingScrollLocation = newValue
+                return
+            }
             guard newValue > 0 else { return scrollToTop() }
             view.layoutSubtreeIfNeeded()
             let offset = document.source.utf8Offset(utf16: newValue)
@@ -502,8 +663,11 @@ final class LivePageEditor: NSViewController, PageEditor {
         view.window?.makeFirstResponder(textView)
     }
 
+    /// Whether the text can change now.
+    var canChange: Bool { content?.isEditable == true && loading == nil }
+
     func beginEditing() {
-        guard content?.isEditable == true else { return }
+        guard canChange else { return }
         takeFocus()
         guard !isEditing else { return }
         let offset = firstVisibleBlockOffset()
@@ -538,7 +702,7 @@ final class LivePageEditor: NSViewController, PageEditor {
     /// Esc: the find bar closes first, then editing ends.
     func cancel() {
         if find.bar != nil {
-            closeFindBar()
+            finishFinding()
         } else {
             endEditing()
         }
@@ -547,8 +711,8 @@ final class LivePageEditor: NSViewController, PageEditor {
     // MARK: Editing state
 
     /// Puts the caret (or selection) there, revealing the block that holds the moving end.
-    func edit(anchor: Int, head: Int, animatedTypewriter: Bool = false) {
-        guard content?.isEditable == true, page != nil else { return }
+    func edit(anchor: Int, head: Int, byClick animatedTypewriter: Bool = false) {
+        guard canChange, page != nil else { return }
         holdingLine(of: head) {
             isEditing = true
             textView.isEditable = true
@@ -557,7 +721,7 @@ final class LivePageEditor: NSViewController, PageEditor {
             render(activeUnit: document.activeUnit(at: head))
             select()
         }
-        caretMoved(animatedTypewriter: animatedTypewriter)
+        caretMoved(byClick: animatedTypewriter)
     }
 
     /// Shows `anchor` and `head` in the view.
@@ -574,22 +738,28 @@ final class LivePageEditor: NSViewController, PageEditor {
         busy -= 1
     }
 
-    func caretMoved(animatedTypewriter: Bool = false) {
+    func caretMoved(byClick animatedTypewriter: Bool = false) {
         updateCurrentHeading()
-        if options.focusMode { decorate() }
+        if options.focusMode {
+            // A click fades the dimming across; typing and arrows change it at once.
+            if animatedTypewriter { fade(duration: theme?.motion.focusDim.duration) }
+            decorate()
+        }
         if options.typewriterMode { centerCaret(animated: animatedTypewriter) }
     }
 
     /// Writes one change to the source and follows it on the page, holding the caret's line.
     @discardableResult
     func perform(_ change: SourceChange, name: UndoActionName? = nil) -> Bool {
-        guard let content, content.isEditable else { return false }
+        guard canChange else { return false }
         finishScrolling()
         let y = isEditing ? screenY(ofSource: head) : nil
         preview?.isDeferred = true
         let result: EditResult
         do {
-            result = try session.apply(change.edit, caretOffset: change.caret, actionName: name)
+            result = try session.apply(
+                change.edit, caretOffset: change.caret, actionName: name,
+                keepingLineEndings: change.keepsLineEndings)
         } catch {
             NSSound.beep()
             return false
@@ -599,12 +769,14 @@ final class LivePageEditor: NSViewController, PageEditor {
     }
 
     /// Replaces text without moving the caret or activating a block, for Find and Replace.
-    func replace(_ range: ByteRange, with text: String) {
-        guard let content, content.isEditable else { return }
+    func replace(_ range: ByteRange, with text: String, keepingLineEndings: Bool = false) {
+        guard let content, canChange else { return }
         textView.commitComposition()
         let result: EditResult
         do {
-            result = try session.apply(SourceEdit(range: range, replacement: text), actionName: .replace)
+            result = try session.apply(
+                SourceEdit(range: range, replacement: text), actionName: .replace,
+                keepingLineEndings: keepingLineEndings)
         } catch {
             NSSound.beep()
             return
@@ -671,7 +843,8 @@ final class LivePageEditor: NSViewController, PageEditor {
 
     private func stepHistory(undoing: Bool) {
         guard let content else { return }
-        textView.commitComposition()
+        // Committing now would register a change in the middle of undoing one.
+        textView.discardComposition()
         // Registered while undoing, this lands on the redo stack, and the other way round.
         content.undoManager.registerUndo(withTarget: self) { editor in
             MainActor.assumeIsolated { editor.stepHistory(undoing: !undoing) }
@@ -759,31 +932,31 @@ final class LivePageEditor: NSViewController, PageEditor {
 
     func scroll(toHeadingAt location: Int) {
         guard page != nil, let theme else { return }
-        let offset = document.source.utf8Offset(utf16: location)
-        guard let rect = lineRect(at: character(ofSource: offset)) else { return }
         // 60 below the toolbar, where the first block of a page starts.
-        let target = rect.minY - visibleTopInset - theme.page.paddingTop
-        animateScroll(toY: target, duration: theme.motion.outlineJump.duration, within: 2)
-        if animationTarget == nil {
-            // A far jump landed on estimates; correct it now that the target is laid out.
-            hold(offset, at: visibleTopInset + theme.page.paddingTop)
-        }
+        jump(
+            toSource: document.source.utf8Offset(utf16: location), to: visibleTopInset + theme.page.paddingTop,
+            duration: theme.motion.outlineJump.duration, within: 2)
     }
 
     // MARK: Export
 
-    var canExport: Bool { page != nil }
+    /// Not while only the top of a large document is on the page.
+    var canExport: Bool { page != nil && loading == nil }
 
     func export(_ format: PageExport, to url: URL) async throws -> [String] {
-        commitComposition()
+        // The whole text, even if asked for while the page still shows only its top.
+        await waitUntilLoaded()
+        guard let content else { throw CocoaError(.featureUnsupported) }
+        commitPendingText()
         return try await DocumentExport.export(
-            format, text: document.source, folder: documentFolder, to: url, window: view.window)
+            format, text: content.text.string, folder: documentFolder, to: url, window: view.window)
     }
 
     func printOperation(with info: NSPrintInfo) -> NSPrintOperation? {
-        commitComposition()
+        guard canExport, let content else { return nil }
+        commitPendingText()
         return DocumentExport.printOperation(
-            text: document.source, folder: documentFolder, title: view.window?.title ?? "Untitled", info: info)
+            text: content.text.string, folder: documentFolder, title: view.window?.title ?? "Untitled", info: info)
     }
 
     /// A short crossfade of the page, for changes of the whole page's colours.

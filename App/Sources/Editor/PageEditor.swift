@@ -58,6 +58,14 @@ protocol PageEditor: NSViewController {
     /// Replaces the source after the file changed, keeping the reader's place where it can.
     /// It registers no undo: the document does that where undo is wanted.
     func replaceText(_ text: String)
+    /// Call when the text is taken for saving, so that typing afterwards is registered as a
+    /// new change and marks the document edited again.
+    func endTypingRun()
+    /// Writes input method text that is still being composed, registered like typing. Call
+    /// before comparing, replacing or closing. True when there was any.
+    @discardableResult func commitPendingText() -> Bool
+    /// Draws the page again so that images can be read, keeping text and undo history.
+    func reloadImages()
     /// Follows Save As, moves and renames.
     var documentFolder: URL? { get set }
 

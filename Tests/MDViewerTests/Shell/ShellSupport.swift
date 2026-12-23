@@ -60,13 +60,17 @@ func userAction(on document: MarkdownDocument, _ action: () -> Void) async throw
     try await settle()
 }
 
-/// Types at the end of the page, the way the user would.
+/// Types at the end of the document, the way the user would.
 @MainActor
 func type(_ text: String, in controller: DocumentWindowController) async throws {
-    let textView = try #require((controller.editor.view as? NSScrollView)?.documentView as? NSTextView)
+    let editor = try #require(controller.editor as? LivePageEditor)
     let document = try #require(controller.document as? MarkdownDocument)
     try await userAction(on: document) {
-        textView.insertText(text, replacementRange: NSRange(location: textView.textStorage?.length ?? 0, length: 0))
+        let end = document.textStorage.string.utf8.count
+        editor.edit(anchor: end, head: end)
+        for character in text {
+            editor.textView.insertText(String(character), replacementRange: editor.textView.selectedRange())
+        }
     }
 }
 

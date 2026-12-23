@@ -30,6 +30,17 @@ enum FolderAccess {
         Preferences.defaults.set(bookmarks, forKey: key)
     }
 
+    /// Remembers the folder the user chose, if it gives access to the one that was asked for.
+    @discardableResult
+    static func accept(_ chosen: URL, for folder: URL) -> Bool {
+        let chosenPath = chosen.resolvingSymlinksInPath().path
+        let needed = folder.resolvingSymlinksInPath().path
+        guard needed == chosenPath || needed.hasPrefix(chosenPath.hasSuffix("/") ? chosenPath : chosenPath + "/")
+        else { return false }
+        remember(chosen)
+        return true
+    }
+
     /// The folder new windows show in their sidebar.
     static var lastFolder: URL? {
         get { Preferences.defaults.string(forKey: lastKey).map { URL(filePath: $0, directoryHint: .isDirectory) } }
@@ -40,8 +51,9 @@ enum FolderAccess {
         Preferences.defaults.dictionary(forKey: key) as? [String: Data] ?? [:]
     }
 
-    /// The system panel for giving access to one folder, already there.
-    static func request(_ folder: URL, for window: NSWindow, then granted: @escaping @MainActor () -> Void) {
+    /// The system panel for giving access to one folder, already there. `answered` always
+    /// runs, with whether access was given.
+    static func request(_ folder: URL, for window: NSWindow, then answered: @escaping @MainActor (Bool) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -49,9 +61,8 @@ enum FolderAccess {
         panel.message = "Choose “\(folder.lastPathComponent)” to let MD Viewer save files in it."
         panel.prompt = "Allow"
         panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let chosen = panel.url else { return }
-            remember(chosen)
-            granted()
+            guard response == .OK, let chosen = panel.url else { return answered(false) }
+            answered(accept(chosen, for: folder))
         }
     }
 }
