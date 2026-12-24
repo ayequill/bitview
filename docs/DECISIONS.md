@@ -9,3 +9,4 @@ One line each: decision, why, and the cost if it is wrong. These win over older 
 - **Dependencies:** exact versions only.
 - **Speed limits:** measured in `scripts/verify.sh`. Numbers taken while the machine is under heavy load are reported, not used to decide anything.
 - **Design tokens:** one copy, in `Packages/BitViewKit/Sources/BitViewKit/Themes/Resources/tokens.json`.
+- **Math macros:** removed. `\def` and `\newcommand` show as source, because a few bytes could expand into unbounded work and three limits on it were bypassed; nothing promised them. Cost if wrong: a document that defines macros shows those formulas as source.

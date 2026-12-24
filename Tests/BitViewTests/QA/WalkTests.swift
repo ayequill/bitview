@@ -447,6 +447,13 @@ struct QAWalks {
         #expect(try contents(of: url) == text)
     }
 
+    /// Macros are not expanded, so copying gives back what was written.
+    @Test func walk8MacrosAreCopiedAsWritten() async throws {
+        let text = "$\\def\\a{" + String(repeating: "x", count: 19_000) + "}$ " + String(repeating: "$\\a$ ", count: 10_000) + "\n"
+        let plain = await PlainText.render(text)
+        #expect(plain.utf8.count < text.utf8.count && plain.contains("\\a"))
+    }
+
     @Test func walk8NulWithoutMarkIsRefused() throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }

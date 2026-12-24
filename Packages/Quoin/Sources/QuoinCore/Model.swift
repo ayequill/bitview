@@ -221,9 +221,6 @@ public struct DocumentStats: Hashable, Sendable {
     public var taskTotal = 0
     public var taskDone = 0
     public var footnoteCount = 0
-    /// Bytes that macro expansion made. Past `EngineLimits.expandedBytes` the
-    /// formulas that follow are left as written.
-    var expandedMacroBytes = 0
 
     public init() {}
 }
@@ -257,7 +254,6 @@ public struct QuoinDocument: Sendable {
     public let footnoteDefinitions: [FootnoteDefinition]
     public let stats: DocumentStats
     let referenceDefinitions: [ReferenceDefinition]
-    let mathMacros: MathMacroTable
     /// False when cmark lost a block's position (a paragraph behind reference
     /// definitions), so edits cannot be located and are parsed in full.
     let hasOrderedBlocks: Bool
@@ -270,7 +266,7 @@ public struct QuoinDocument: Sendable {
         stats: DocumentStats
     ) {
         self.init(source: source, blocks: blocks, outline: outline, footnotes: footnotes,
-                  footnoteDefinitions: [], stats: stats, referenceDefinitions: [], mathMacros: MathMacroTable(),
+                  footnoteDefinitions: [], stats: stats, referenceDefinitions: [],
                   hasOrderedBlocks: false)
     }
 
@@ -282,7 +278,6 @@ public struct QuoinDocument: Sendable {
         footnoteDefinitions: [FootnoteDefinition],
         stats: DocumentStats,
         referenceDefinitions: [ReferenceDefinition],
-        mathMacros: MathMacroTable,
         hasOrderedBlocks: Bool
     ) {
         self.source = source
@@ -292,7 +287,6 @@ public struct QuoinDocument: Sendable {
         self.footnoteDefinitions = footnoteDefinitions
         self.stats = stats
         self.referenceDefinitions = referenceDefinitions
-        self.mathMacros = mathMacros
         self.hasOrderedBlocks = hasOrderedBlocks
     }
 

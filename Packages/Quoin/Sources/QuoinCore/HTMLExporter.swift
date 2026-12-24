@@ -129,10 +129,6 @@ public enum HTMLExporter {
                 case .source(let label): sourceBox(source, label: label)
                 }
             case .mathBlock(let latex):
-                if MathMacros.isDefinitionOnly(latex, table: MathMacroTable()) {
-                    sourceBox(latex, label: "Math macros")
-                    return
-                }
                 switch rendering.math(latex, true) {
                 case .svg(let svg): out += "<div class=\"math\">\(svg)</div>\n"
                 case .source(let label): sourceBox(latex, label: label)

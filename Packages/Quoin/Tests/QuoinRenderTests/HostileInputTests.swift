@@ -260,33 +260,42 @@ final class HostileInputTests: XCTestCase {
         XCTAssertNotNil(renderer().formulaPicture(derivation), "60 lines")
     }
 
-    /// One formula is bounded by `EngineLimits`; macros multiply over a whole
-    /// document, so what they expand into has a limit of its own. HTML export is
-    /// left out of the second: it outlines every glyph of the formulas that are
-    /// drawn, which is bounded but takes far longer than this suite may.
-    func testMacrosAreBoundedOverADocument() {
+    /// Macros are not expanded: a file that defines one and uses it thousands
+    /// of times is as much work as its size, and shows what was written.
+    func testMacrosShowAsSourceAtOnce() throws {
         let often = "$\\def\\a{\(repeated("x", 19_000))}$ " + repeated("$\\a$ ", 10_000) + "\n"
         let large = "$\\def\\a{\(repeated("x+", 1_990))}$\n\n"
-            + (0..<500).map { "$$\n\\a + \($0)\n$$\n\n" }.joined()
-        for (name, markdown) in [("used ten thousand times", often), ("drawn at the limit on every use", large)] {
+            + (0..<500).map { "$$\n\\a + \($0)\n$$\n\n" }.joined() + "$$\n\\newcommand{\\b}{y}\n$$\n"
+        let theme = theme()
+        for (name, markdown, use) in [("used ten thousand times", often, "$\\a$"),
+                                      ("at the limit on every use", large, "\\a + 499")] {
+            let started = Date()
             let document = MarkdownConverter.parse(markdown)
-            let bytes = document.blocks.reduce(0) { total, block in
-                switch block.kind {
-                case .mathBlock(let latex): total + latex.utf8.count
-                case .paragraph(let inlines): total + inlines.reduce(0) {
-                    if case .math(let latex) = $1 { $0 + latex.utf8.count } else { $0 }
-                }
-                default: total
-                }
+            for page in [renderer(theme).render(document).attributed,
+                         DocumentPreviewView.render(markdown, folder: sampleFolder, theme: theme, isTruncated: false)] {
+                XCTAssertNil(Self.attachment(in: page), "\(name): nothing is drawn")
+                XCTAssertTrue(page.string.contains("\\def"), name)
             }
-            // The formulas as written, and no more than the limit on top.
-            XCTAssertLessThan(bytes, EngineLimits.expandedBytes + markdown.utf8.count, name)
-            let page = renderer().render(document).attributed
-            page.enumerateAttribute(.attachment, in: NSRange(location: 0, length: page.length)) { value, _, _ in
-                _ = (value as? NSTextAttachment)?.image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            }
-            XCTAssertLessThan(page.length, 2 * EngineLimits.expandedBytes, name)
+            let html = DocumentExporters.html(markdown: markdown, folder: sampleFolder, title: "t", theme: Theme.builtIn[0])
+            XCTAssertFalse(html.html.contains("<div class=\"math\">"), name)
+            XCTAssertTrue(html.html.contains(use), name)
+            let pdf = try DocumentExporters.pdf(
+                markdown: markdown, folder: sampleFolder, title: "t", theme: Theme.builtIn[0],
+                paper: CGSize(width: 595, height: 842))
+            XCTAssertFalse(pdf.data.isEmpty, name)
+            // What copy gives is the model's text, which is what was written.
+            XCTAssertEqual(document.source, markdown, name)
+            fputs("MACROS \(name) \(Date().timeIntervalSince(started)) s\n", stderr)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 20, name)
         }
+    }
+
+    private static func attachment(in text: NSAttributedString) -> Any? {
+        var found: Any?
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            if let value { (found, stop.pointee) = (value, true) }
+        }
+        return found
     }
 
     private func repeated(_ text: String, _ count: Int) -> String { String(repeating: text, count: count) }

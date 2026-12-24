@@ -13,6 +13,7 @@
 - macOS 26 only; exact dependency versions.
 - `QuoinEditorKit` and its tests are deleted: an experimental second editor the reader view never used.
 - Vinculum and MermaidKit are vendored beside this package (`../Vinculum`, `../MermaidKit`); `QuoinRender` takes its theme from `../BitViewKit`.
+- Math macros are removed, from Vinculum (`MathMacros`) and from the converter: `\def`, `\newcommand` and `\renewcommand` are unknown commands, so a formula with them shows as source.
 
 ### QuoinCore
 

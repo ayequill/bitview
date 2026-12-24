@@ -10,10 +10,6 @@ public enum EngineLimits {
     public static let formulaTokens = 4_000
     public static let diagramBytes = 16_000
     public static let diagramTokens = 5_000
-    /// What the macros of one document may expand into, all formulas together.
-    /// Each use can be as long as a formula may be, so without this a small
-    /// file asks for hundreds of megabytes, or hundreds of formulas at the limit.
-    public static let expandedBytes = 200_000
     /// Longer code is left uncoloured.
     public static let colouredBytes = 100_000
 

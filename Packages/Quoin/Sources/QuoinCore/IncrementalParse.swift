@@ -62,9 +62,6 @@ private struct Incremental {
 
     mutating func document() -> QuoinDocument? {
         guard !previous.blocks.isEmpty, previous.hasOrderedBlocks else { return nil }
-        // Where macros reach the document's limit, what one formula becomes
-        // depends on all those before it: only a full parse knows.
-        guard previous.stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return nil }
         return previous.source.withUTF8Buffer { old in
             source.withUTF8Buffer { new in
                 guard frontMatterUnaffected(new) else { return nil }
@@ -99,11 +96,6 @@ private struct Incremental {
         _ bytes: SourceLines.Bytes, _ start: Int, _ end: Int, outside: (before: Int, after: Int)
     ) -> Window? {
         let slice = String(decoding: UnsafeBufferPointer(rebasing: bytes[start..<end]), as: UTF8.self)
-        // Macro definitions apply to the whole document.
-        if slice.utf8.contains(0x5C),
-           slice.contains("\\newcommand") || slice.contains("\\renewcommand") || slice.contains("\\def") {
-            return nil
-        }
         var prefix = "", suffix = ""
         if slice.utf8.contains(UInt8(ascii: "[")) {
             let before = previous.referenceDefinitions.filter { $0.offset < outside.before }
@@ -115,7 +107,6 @@ private struct Incremental {
         text.makeContiguousUTF8()
         var context = MarkdownConverter.Context()
         context.allowsFrontMatter = start == 0
-        context.macros = previous.mathMacros
         for footnote in previous.footnotes { context.footnoteOrdinals[footnote.id] = footnote.index }
         var parsed = MarkdownConverter.convert(text, context: context)
         parsedUnits += unitCount(parsed.blocks)
@@ -495,7 +486,6 @@ private struct Incremental {
         var stats = previous.stats
         stats.add(new.stats)
         stats.subtract(old.stats)
-        guard stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return nil }
         // Both ends of a window are line boundaries, so no character spans them.
         func characters(_ bytes: SourceLines.Bytes, _ end: Int) -> Int {
             String(decoding: UnsafeBufferPointer(rebasing: bytes[window.start..<end]), as: UTF8.self).count
@@ -505,7 +495,7 @@ private struct Incremental {
         return QuoinDocument(
             source: source, blocks: blocks, outline: outline, footnotes: footnotes,
             footnoteDefinitions: definitions, stats: stats,
-            referenceDefinitions: links, mathMacros: previous.mathMacros, hasOrderedBlocks: true)
+            referenceDefinitions: links, hasOrderedBlocks: true)
     }
 }
 
@@ -513,7 +503,7 @@ extension DocumentStats {
     /// The counters that add up over parts of a document.
     private static var additive: [WritableKeyPath<DocumentStats, Int>] {
         [\.headingCount, \.paragraphCount, \.linkCount, \.imageCount, \.codeBlockCount,
-         \.tableCount, \.mathCount, \.diagramCount, \.taskTotal, \.taskDone, \.expandedMacroBytes]
+         \.tableCount, \.mathCount, \.diagramCount, \.taskTotal, \.taskDone]
     }
 
     mutating func add(_ other: DocumentStats) {

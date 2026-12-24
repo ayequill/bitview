@@ -292,9 +292,6 @@ extension AttributedRenderer {
     }
 
     func mathLines(latex: String, context: BlockContext) -> [Line] {
-        if MathMacros.isDefinitionOnly(latex, table: MathMacroTable()) {
-            return codeBox(plainLines(latex, color: theme[.syntaxPlain]), label: "Math macros", context: context)
-        }
         guard let formula = formulaPicture(latex) else {
             return codeBox(
                 plainLines(latex, color: theme[.syntaxPlain]),

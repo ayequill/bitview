@@ -21,8 +21,6 @@ public enum MarkdownConverter {
     /// What surrounds the text being parsed, when it is part of a document.
     struct Context {
         var allowsFrontMatter = true
-        /// Nil collects the macros from the text itself.
-        var macros: MathMacroTable?
         /// Footnote numbers already given out.
         var footnoteOrdinals: [String: Int] = [:]
     }
@@ -36,7 +34,6 @@ public enum MarkdownConverter {
         /// Every footnote reference, in order.
         var references: [String]
         var linkDefinitions: [ReferenceDefinition]
-        var macros: MathMacroTable
         /// Additive counters; `characterCount` and `footnoteCount` are unset.
         var stats: DocumentStats
     }
@@ -77,7 +74,6 @@ public enum MarkdownConverter {
             footnoteDefinitions: parsed.definitions.map(\.definition),
             stats: stats,
             referenceDefinitions: parsed.linkDefinitions,
-            mathMacros: parsed.macros,
             hasOrderedBlocks: isOrdered(blocks)
         )
     }
@@ -107,13 +103,6 @@ public enum MarkdownConverter {
         }
         var builder = Builder(source: source, parseInput: parseInput, baseOffset: baseOffset)
         builder.footnotes.ordinals = context.footnoteOrdinals
-        // A macro used before its definition still resolves (document scope).
-        // Every definition begins with a backslash.
-        if let macros = context.macros {
-            builder.macroTable = macros
-        } else if source.utf8.contains(0x5C) {
-            builder.macroTable = MathMacros.collectDefinitions(from: source)
-        }
 
         var blocks: [Block] = []
         if let frontMatterYAML {
@@ -186,7 +175,7 @@ public enum MarkdownConverter {
         return Parsed(
             blocks: blocks, definitions: builder.definitions, footnotes: builder.footnotes,
             references: builder.references, linkDefinitions: linkDefinitions,
-            macros: builder.macroTable, stats: builder.stats)
+            stats: builder.stats)
     }
 
     private static func masking(_ spans: [DisplayMathPrescan.Span], in source: String) -> String {
@@ -474,32 +463,6 @@ public enum MarkdownConverter {
         var definitions: [(definition: FootnoteDefinition, text: String)] = []
         var references: [String] = []
         private var quoteDepth = 0
-        /// Document-scoped math macros (`\newcommand`/`\def`), collected
-        /// from the whole source before block conversion so a use resolves
-        /// regardless of whether its definition came earlier or later.
-        var macroTable = MathMacroTable()
-
-        /// Expands math latex with the document's macros. A formula too long to
-        /// be drawn once expanded, or past what the document may expand in all,
-        /// is left as written.
-        mutating func expanded(_ latex: String) -> String {
-            guard stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return latex }
-            let result = MathMacros.expand(latex, with: macroTable)
-            guard result != latex else { return latex }
-            stats.expandedMacroBytes += result.utf8.count
-            return result.utf8.count <= EngineLimits.formulaBytes
-                && stats.expandedMacroBytes <= EngineLimits.expandedBytes ? result : latex
-        }
-
-        /// As `expanded`, but a definition-ONLY block keeps its raw source so
-        /// the renderer can show a "macros defined" chip, not an empty box.
-        mutating func expandMathBlock(_ raw: String) -> String {
-            let result = expanded(raw)
-            let definitionOnly = result.allSatisfy(\.isWhitespace)
-                && ["\\newcommand", "\\def", "\\renewcommand"].contains(where: raw.contains)
-            return definitionOnly ? raw : result
-        }
-
         init(source: String, parseInput: String, baseOffset: Int) {
             self.source = source
             self.sourceBytes = Array(source.utf8)
@@ -585,7 +548,7 @@ public enum MarkdownConverter {
 
             if quoteDepth == 0, markup is Markdown.Paragraph, let latex = formulas[range.offset] {
                 stats.mathCount += 1
-                return [makeBlock(kind: .mathBlock(latex: expandMathBlock(latex)), range: range)]
+                return [makeBlock(kind: .mathBlock(latex: latex), range: range)]
             }
             switch markup {
             case let heading as Markdown.Heading:
@@ -688,7 +651,7 @@ public enum MarkdownConverter {
                 let segments = MathScanner.scan(slice)
                 if segments.count == 1, case .displayMath(let latex) = segments[0] {
                     stats.mathCount += 1
-                    return [makeBlock(kind: .mathBlock(latex: expandMathBlock(latex)), range: range)]
+                    return [makeBlock(kind: .mathBlock(latex: latex), range: range)]
                 }
                 inlines = postProcess(assembleInlines(from: segments), math: false)
             } else {
@@ -826,7 +789,7 @@ public enum MarkdownConverter {
                 switch segment {
                 case .inlineMath(let latex), .displayMath(let latex):
                     stats.mathCount += 1
-                    result.append(.math(latex: expanded(latex)))
+                    result.append(.math(latex: latex))
                 case .text(let text):
                     // cmark trims a fragment's leading/trailing whitespace,
                     // but these segments are MID-PARAGRAPH boundaries (text
@@ -863,7 +826,7 @@ public enum MarkdownConverter {
             switch language {
             case "math", "latex", "tex":
                 stats.mathCount += 1
-                return makeBlock(kind: .mathBlock(latex: expandMathBlock(body)), range: range)
+                return makeBlock(kind: .mathBlock(latex: body), range: range)
             default:
                 // Native diagram fences: mermaid, dot (Graphviz), dippin — all
                 // rendered by MermaidKit. A non-diagram language is an ordinary
@@ -1001,7 +964,7 @@ public enum MarkdownConverter {
                         result.append(.text(t))
                     case .inlineMath(let latex), .displayMath(let latex):
                         stats.mathCount += 1
-                        result.append(.math(latex: expanded(latex)))
+                        result.append(.math(latex: latex))
                     }
                 }
             }
