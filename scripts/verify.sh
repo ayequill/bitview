@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verifies MD Viewer. Prints a PASS/FAIL line per check and stops after the first
+# Verifies BitView. Prints a PASS/FAIL line per check and stops after the first
 # category that fails.
 #
 #   scripts/verify.sh                  everything
@@ -8,10 +8,10 @@
 # Must stay compatible with the bash 3.2 that ships with macOS.
 set -uo pipefail
 
-EXTENSION="Contents/PlugIns/MDViewerQuickLook.appex"
+EXTENSION="Contents/PlugIns/BitViewQuickLook.appex"
 # Metric name and exclusive upper limit in milliseconds.
 PERF_LIMITS="open_1mb:1000 keystroke_p95:16 scroll_p95:16"
-TEST_TARGETS="MDViewerKitTests QuoinCoreTests QuoinRenderTests MDViewerTests"
+TEST_TARGETS="BitViewKitTests QuoinCoreTests QuoinRenderTests BitViewTests"
 # The exact entitlements a shipped build may carry; anything else, such as the ones
 # test builds add, is a failure.
 APP_ENTITLEMENTS='{
@@ -26,7 +26,7 @@ EXTENSION_ENTITLEMENTS='{
     "com.apple.security.files.user-selected.read-only": true
 }'
 # Packages of our own; every other directory in Packages/ is vendored and needs a LICENSE.
-OWN_PACKAGE="Packages/MDViewerKit"
+OWN_PACKAGE="Packages/BitViewKit"
 CHECKOUTS="build/release/SourcePackages/checkouts"
 
 failed=0
@@ -186,8 +186,8 @@ check_sources() {
 # Tests are built and run from a copy of the sources outside the project. Under ~/Documents, Desktop
 # or Downloads, the test host and xctest (package tests read fixtures by source path) stop on a macOS
 # permission dialog, which a new ad-hoc signed build raises again.
-TEST_SOURCE="$HOME/Library/Developer/Xcode/DerivedData/md-viewer-verify-source"
-TEST_DERIVED="$HOME/Library/Developer/Xcode/DerivedData/md-viewer-verify-tests"
+TEST_SOURCE="$HOME/Library/Developer/Xcode/DerivedData/bitview-verify-source"
+TEST_DERIVED="$HOME/Library/Developer/Xcode/DerivedData/bitview-verify-tests"
 
 # A test host waiting on a macOS permission dialog never finishes by itself.
 TEST_TIME_LIMIT=${VERIFY_TEST_TIME_LIMIT:-1800}
@@ -216,7 +216,7 @@ run_tests_limited() { # label log command...
         printf '        running when stopped:\n'
         unfinished_tests "$log" | sed 's/^/          /'
         # The test host is started by testmanagerd, so it is not stopped with xcodebuild.
-        pkill -f "$TEST_DERIVED/Build/Products/.*/MD Viewer.app/Contents/MacOS/" 2>/dev/null
+        pkill -f "$TEST_DERIVED/Build/Products/.*/BitView.app/Contents/MacOS/" 2>/dev/null
     else
         fail "$label (log: $log)"
         grep -E '(error:|✘|\*\* [A-Z ]+ FAILED)' "$log" | head -40 | sed 's/^/        /'
@@ -234,7 +234,7 @@ run_logged() { # label log command...
     fi
 }
 
-XCODE=(xcodebuild -project MDViewer.xcodeproj -scheme MDViewer -configuration Release
+XCODE=(xcodebuild -project BitView.xcodeproj -scheme BitView -configuration Release
     -destination 'platform=macOS,arch=arm64')
 
 xcode() { # derived-data-name arguments...
@@ -254,7 +254,7 @@ test_results() {
 # AppKit can swallow an exception, or xcodebuild restart a crashed host, and every test still pass.
 CRASH_SIGNS='HIExceptions\] FAULT|\*\*\* Terminating app due to uncaught exception'
 CRASH_SIGNS+='|Restarting after unexpected exit|Early unexpected exit|Test crashed with signal'
-CRASH_SIGNS+='|[Tt]est (runner|host)( process)? (crashed|exited|hung|restarted)|Lost connection to (the )?test|Crash: MD Viewer'
+CRASH_SIGNS+='|[Tt]est (runner|host)( process)? (crashed|exited|hung|restarted)|Lost connection to (the )?test|Crash: BitView'
 
 check_test_log() { # log
     local hits
@@ -351,8 +351,19 @@ check_features() {
     grep -oE 'PERFCPU [a-z0-9_]+ [0-9.]+' build/logs/test.log | sed 's/^/INFO  main-thread CPU ms: /'
 }
 
+# Records what was verified, if it is exactly a commit.
+stamp_verified() { # app
+    local changes
+    changes=$(git status --porcelain)
+    if [ -n "$changes" ]; then
+        printf 'INFO  uncommitted changes: scripts/make-dmg.sh will not package this build\n'
+        return
+    fi
+    printf '%s %s\n' "$(git rev-parse HEAD)" "$(codesign -dvvv "$1" 2>&1 | awk -F= '/^CDHash=/ { print $2 }')" >build/release/verified
+}
+
 usage() {
-    echo "usage: $0 [--app <path to MD Viewer.app>]" >&2
+    echo "usage: $0 [--app <path to BitView.app>]" >&2
     exit 2
 }
 
@@ -376,6 +387,9 @@ if [ -n "$app" ]; then
     exit 0
 fi
 
+# make-dmg.sh packages only the app this run passes.
+rm -f build/release/verified
+
 check_sources
 
 section "project"
@@ -387,10 +401,11 @@ section "build"
 run_logged "Release build" build/logs/build.log xcode release build
 end_section
 
-check_bundle "build/release/Build/Products/Release/MD Viewer.app"
+check_bundle "build/release/Build/Products/Release/BitView.app"
 check_tests
 check_features
-check_licences "build/release/Build/Products/Release/MD Viewer.app"
+check_licences "build/release/Build/Products/Release/BitView.app"
 end_section
 
+stamp_verified "build/release/Build/Products/Release/BitView.app"
 printf '\nverify: PASSED\n'

@@ -1,6 +1,6 @@
-# MD Viewer design spec
+# BitView design spec
 
-What each surface does and how it is laid out. Values come from [`tokens.json`](../../Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json); where this file repeats one, `tokens.json` wins. Sizes are points at text size 17. Token names are written like `blocks.codeBlock.outset`.
+What each surface does and how it is laid out. Values come from [`tokens.json`](../../Packages/BitViewKit/Sources/BitViewKit/Themes/Resources/tokens.json); where this file repeats one, `tokens.json` wins. Sizes are points at text size 17. Token names are written like `blocks.codeBlock.outset`.
 
 Contents: [Document window](#1-document-window) · [Editing](#2-editing) · [Markdown elements](#3-markdown-elements) · [Sidebars](#4-sidebars) · [Find](#5-find) · [Focus and typewriter](#6-focus-and-typewriter-modes) · [Themes and text size](#7-themes-and-text-size) · [Export and print](#8-export-and-print) · [File states](#9-file-states) · [Quick Look](#10-quick-look) · [Settings and help](#11-settings-and-help) · [Menus](#12-menus-and-shortcuts) · [Motion](#13-motion) · [Accessibility](#14-accessibility) · [Icon](#15-icon)
 
@@ -133,7 +133,7 @@ Levels 1 to 6 use `heading1` to `heading6`. Levels 5 and 6 share a size; level 6
 | Inline formula | STIX Two Math at body size | `$` source `$` in the code face at 14.5 |
 | Line break | break | two spaces show as `··` in `mark`; a backslash shows as itself |
 
-**Links.** A click edits. ⌘-click opens, and so does Open Link (⌥⌘↩) with the caret in the link. Tooltip after the system delay: `⌘-click to open github.com/…`. Web links go to the default browser. Links to a heading scroll to it. Links to a Markdown file open in MD Viewer. Links to other files are shown in Finder, never run. If a target is missing: alert `“guide.md” can’t be found`, body `The link points to a file that is not there.`, button `OK`.
+**Links.** A click edits. ⌘-click opens, and so does Open Link (⌥⌘↩) with the caret in the link. Tooltip after the system delay: `⌘-click to open github.com/…`. Web links go to the default browser. Links to a heading scroll to it. Links to a Markdown file open in BitView. Links to other files are shown in Finder, never run. If a target is missing: alert `“guide.md” can’t be found`, body `The link points to a file that is not there.`, button `OK`.
 
 ### Lists and tasks
 
@@ -183,7 +183,7 @@ A 1 pt line in the middle of a 27 high row. Active: the source, such as `---`, i
 |---|---|---|---|---|
 | Online | `network.slash` | alt text, or `Image` | `Online image, not loaded: img.example.com` | `Copy Link` |
 | Missing | `photo` | `Image not found` | the path as written | none |
-| No permission | `lock` | `Image needs permission` | `images/a.png is in a folder MD Viewer cannot read.` | `Allow Access…` |
+| No permission | `lock` | `Image needs permission` | `images/a.png is in a folder BitView cannot read.` | `Allow Access…` |
 | Unreadable | `photo` | `Image can’t be shown` | `The file is damaged or not an image.` | none |
 
 Small online badges in a line of text become the alt text in `textSecondary` on `inlineCodeBackground`, on the text baseline.
@@ -333,10 +333,10 @@ Messages about the open file use the same bar as Find: 44 high, icon, one senten
 
 | Cause | Title | Body | Other button |
 |---|---|---|---|
-| Not text or unknown encoding | `“notes.md” can’t be opened` | `The file is not text, or it uses an encoding MD Viewer does not know. The file has not been changed.` | `Show in Finder` |
+| Not text or unknown encoding | `“notes.md” can’t be opened` | `The file is not text, or it uses an encoding BitView does not know. The file has not been changed.` | `Show in Finder` |
 | No permission | same | `You do not have permission to read this file.` | `Show in Finder` |
 | Missing | same | `The file was moved or deleted.` | none |
-| Over 50 MB | same | `The file is 84 MB. MD Viewer opens files up to 50 MB.` | `Show in Finder` |
+| Over 50 MB | same | `The file is 84 MB. BitView opens files up to 50 MB.` | `Show in Finder` |
 
 **Changed by another app, nothing unsaved.** The page updates in place. The first visible block that still exists keeps its position. The caret stays if its block is unchanged; otherwise the page returns to reading. The subtitle says `Updated just now` for 4 seconds. No bar.
 
@@ -351,8 +351,8 @@ Messages about the open file use the same bar as Find: 44 high, icon, one senten
 **Folder needs permission.** Mockup: `folder-permission-*`. A file opened by itself can always be saved. Permission is missing when a file was reached through a link or a remembered folder.
 
 - The file opens and can be edited. The bar appears only at the first save that fails, and the subtitle becomes `Edited, not saved`.
-- Text: `This change is not saved. MD Viewer needs access to “uploader”.` Button: `Allow Access…`
-- The button opens a system folder panel already at that folder, with the message `Choose “uploader” to let MD Viewer save files in it.` and the button `Allow`.
+- Text: `This change is not saved. BitView needs access to “uploader”.` Button: `Allow Access…`
+- The button opens a system folder panel already at that folder, with the message `Choose “uploader” to let BitView save files in it.` and the button `Allow`.
 - When access is given, the file saves, the bar closes, and access is remembered. If a different folder is chosen, the bar stays.
 - Closing the window first shows the standard unsaved changes alert.
 
@@ -377,9 +377,9 @@ Mockup: `quick-look-*`.
 - `Theme`: pop-up of all themes
 - `Text size`: pop-up of the sizes
 - `Check spelling while typing`: on
-- `Default app`: button `Open Markdown Files with MD Viewer`. Afterwards the row reads `MD Viewer opens Markdown files.`
+- `Default app`: button `Open Markdown Files with BitView`. Afterwards the row reads `BitView opens Markdown files.`
 
-**Help ▸ MD Viewer Help** opens a bundled, read-only Markdown document in a normal window. It covers editing, every shortcut, supported Markdown and custom themes.
+**Help ▸ BitView Help** opens a bundled, read-only Markdown document in a normal window. It covers editing, every shortcut, supported Markdown and custom themes.
 
 ## 12. Menus and shortcuts
 
@@ -387,13 +387,13 @@ Standard macOS items keep their standard names, places and shortcuts. ◦ marks 
 
 | Menu | Items |
 |---|---|
-| **MD Viewer** | About ◦ · Settings… ⌘, · Services ◦ · Hide ⌘H ◦ · Hide Others ⌥⌘H ◦ · Quit ⌘Q ◦ |
+| **BitView** | About ◦ · Settings… ⌘, · Services ◦ · Hide ⌘H ◦ · Hide Others ⌥⌘H ◦ · Quit ⌘Q ◦ |
 | **File** | New ⌘N · Open… ⌘O · Open Folder… ⇧⌘O · Open Recent ◦ — Close ⌘W ◦ · Save… ⌘S ◦ · Duplicate ⇧⌘S ◦ · Rename… ◦ · Move To… ◦ · Revert To ◦ — Export as PDF… ⇧⌘E · Export as HTML… ⌥⇧⌘E — Share… ◦ · Show in Finder — Page Setup… ⇧⌘P ◦ · Print… ⌘P ◦ |
 | **Edit** | Undo ⌘Z ◦ · Redo ⇧⌘Z ◦ — Cut ⌘X ◦ · Copy ⌘C ◦ · Paste ⌘V ◦ · Delete ◦ · Select All ⌘A ◦ — Copy Document as Markdown ⌥⇧⌘C · Copy Document as Plain Text — Find ▸ Find… ⌘F · Find and Replace… ⌥⌘F · Find Next ⌘G · Find Previous ⇧⌘G · Use Selection for Find ⌘E · Jump to Selection ⌘J — Spelling and Grammar ◦ · Substitutions ◦ · Speech ◦ |
 | **Format** | Body ⌥⌘0 · Heading 1 to Heading 6 ⌥⌘1 to ⌥⌘6 — Bold ⌘B · Italic ⌘I · Strikethrough ⇧⌘X · Inline Code ⌃⌘C · Link ⌘K · Open Link ⌥⌘↩ — Bulleted List ⇧⌘8 · Numbered List ⇧⌘7 · Task List ⇧⌘9 · Check or Uncheck Task ⌘↩ · Quote ⌥⌘' · Code Block ⌥⌘K — Insert ▸ Table · Image… · Formula · Rule |
 | **View** | Show Folder ⌃⌘S · Show Outline ⌃⌘O — Theme ▸ the themes, then Show Themes Folder · Appearance ▸ System · Light · Dark — Actual Size ⌘0 · Zoom In ⌘+ · Zoom Out ⌘− — Focus Mode ⇧⌘F · Typewriter Mode ⌥⇧⌘F — Next Heading ⌃⌘↓ · Previous Heading ⌃⌘↑ — Enter Full Screen ◦ |
 | **Window** | standard ◦ |
-| **Help** | search ◦ · MD Viewer Help |
+| **Help** | search ◦ · BitView Help |
 
 - Show items change to Hide when the thing is showing. Modes and themes have a tick.
 - Format items are disabled when there is no caret. The tick shows the current block type and inline formats.

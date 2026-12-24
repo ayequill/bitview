@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The seam between the document window and the view controller that draws one document's page.
 /// The window owns everything around the page; the editor owns the page.

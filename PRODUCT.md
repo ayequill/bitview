@@ -22,7 +22,7 @@ Secondary users (inferred): other engineers who find the public repository and b
 
 ## Product Purpose
 
-Previewing Markdown on a Mac has been awkward: files open as raw text, or need an editor, a plug-in or a browser. MD Viewer makes a Markdown file behave like any other document. It opens rendered, and it is editable in place.
+Previewing Markdown on a Mac has been awkward: files open as raw text, or need an editor, a plug-in or a browser. BitView makes a Markdown file behave like any other document. It opens rendered, and it is editable in place.
 
 Success means the app becomes the default handler for `.md` files and is not thought about again.
 
@@ -52,7 +52,7 @@ Terminology: **block** is one paragraph, heading, list item, quote, table, code 
 
 ## Brand Commitments
 
-- Name: MD Viewer.
+- Name: BitView.
 - The user's words: "modern elegant and very smooth", "feel like Typora".
 
 ## Evidence on Hand

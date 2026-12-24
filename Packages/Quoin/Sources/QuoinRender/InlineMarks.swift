@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The inline Markdown of a source string: where its marks are and what the
 /// text between them looks like. Unfinished marks stay plain text.

@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// What one paragraph draws besides its text, and the room it keeps above and
 /// below. Carried as an attribute on the whole paragraph, so only the

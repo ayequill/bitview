@@ -1,6 +1,6 @@
 # Contrast report
 
-WCAG 2.2 relative-luminance ratios, computed from [`tokens.json`](../../Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json). Floors: 4.5:1 for text (1.4.3), 3:1 for controls and graphics (1.4.11). Every pair passes.
+WCAG 2.2 relative-luminance ratios, computed from [`tokens.json`](../../Packages/BitViewKit/Sources/BitViewKit/Themes/Resources/tokens.json). Floors: 4.5:1 for text (1.4.3), 3:1 for controls and graphics (1.4.11). Every pair passes.
 
 | Theme | Appearance | Lowest text pair | Lowest non-text pair | Body text | Marks | Lowest text pair with Increase Contrast |
 |---|---|---|---|---|---|---|

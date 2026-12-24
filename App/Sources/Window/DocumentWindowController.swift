@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import UniformTypeIdentifiers
 
 /// One window: the folder sidebar, the page and the outline. It normally shows one document,
@@ -66,7 +66,7 @@ final class DocumentWindowController: NSWindowController {
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         window.delegate = self
-        window.title = "MD Viewer"
+        window.title = "BitView"
 
         editor.delegate = self
         editor.options = Preferences.pageOptions
@@ -204,7 +204,7 @@ final class DocumentWindowController: NSWindowController {
         case .needsPermission(let folder):
             return BarContent(
                 symbol: symbols.permission,
-                message: "This change is not saved. MD Viewer needs access to “\(folder.lastPathComponent)”.",
+                message: "This change is not saved. BitView needs access to “\(folder.lastPathComponent)”.",
                 buttons: [
                     .init(title: "Allow Access…") { [weak self, weak document] in
                         guard let window = self?.window else { return }
@@ -248,7 +248,7 @@ final class DocumentWindowController: NSWindowController {
         self.folder = folder
         folderSidebar.show(folder: folder)
         folderSidebar.reveal(markdownDocument?.fileURL)
-        if document == nil { window?.title = folder?.lastPathComponent ?? "MD Viewer" }
+        if document == nil { window?.title = folder?.lastPathComponent ?? "BitView" }
     }
 
     @objc func openFolder(_ sender: Any?) {

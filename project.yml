@@ -1,17 +1,19 @@
-name: MDViewer
+name: BitView
 options:
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
 packages:
-  MDViewerKit:
-    path: Packages/MDViewerKit
+  BitViewKit:
+    path: Packages/BitViewKit
   Quoin:
     path: Packages/Quoin
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.0"
+    ARCHS: arm64 # Apple silicon only.
+    # The release version and build number, set here only.
+    MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     # Ad-hoc signing: no team, no profile, nothing read from the keychain.
     CODE_SIGN_IDENTITY: "-"
@@ -25,73 +27,73 @@ settings:
       # Keeps get-task-allow and friends out of the shipped entitlements.
       CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 targets:
-  MDViewer:
+  BitView:
     type: application
     platform: macOS
     sources: [App/Sources, App/Resources]
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        PRODUCT_NAME: MD Viewer
-        PRODUCT_MODULE_NAME: MDViewer
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer
-        CODE_SIGN_ENTITLEMENTS: App/MDViewer.entitlements
+        PRODUCT_NAME: BitView
+        PRODUCT_MODULE_NAME: BitView
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.bitview
+        CODE_SIGN_ENTITLEMENTS: App/BitView.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: App/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: MD Viewer
+        INFOPLIST_KEY_CFBundleDisplayName: BitView
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
     dependencies:
-      - package: MDViewerKit
+      - package: BitViewKit
       - package: Quoin
         product: QuoinCore
       - package: Quoin
         product: QuoinRender
-      - target: MDViewerQuickLook
-  MDViewerQuickLook:
+      - target: BitViewQuickLook
+  BitViewQuickLook:
     type: app-extension
     platform: macOS
     sources: [QuickLook/Sources]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer.quicklook
-        CODE_SIGN_ENTITLEMENTS: QuickLook/MDViewerQuickLook.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.bitview.quicklook
+        CODE_SIGN_ENTITLEMENTS: QuickLook/BitViewQuickLook.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: QuickLook/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: MD Viewer Quick Look
+        INFOPLIST_KEY_CFBundleDisplayName: BitView Quick Look
     dependencies:
-      - package: MDViewerKit
+      - package: BitViewKit
       - package: Quoin
         product: QuoinCore
       - package: Quoin
         product: QuoinRender
-  MDViewerTests:
+  BitViewTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - Tests/MDViewerTests
+      - Tests/BitViewTests
       # Tests read fixtures from their bundle: the source tree is behind a macOS permission dialog.
       # Fixtures/generate-large.sh has to run before the build for the 1 MB file to be included.
       - path: Fixtures
         type: folder
         buildPhase: resources
     dependencies:
-      - target: MDViewer
+      - target: BitView
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.mdviewer.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayequill.bitview.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MD Viewer.app/Contents/MacOS/MD Viewer"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/BitView.app/Contents/MacOS/BitView"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
-  MDViewer:
+  BitView:
     build:
       targets:
-        MDViewer: all
-        MDViewerTests: [test]
+        BitView: all
+        BitViewTests: [test]
     test:
       targets:
-        - MDViewerTests
-        - package: MDViewerKit/MDViewerKitTests
+        - BitViewTests
+        - package: BitViewKit/BitViewKitTests
         - package: Quoin/QuoinCoreTests
         - package: Quoin/QuoinRenderTests

@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The headings of the open document.
 final class OutlineSidebarController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {

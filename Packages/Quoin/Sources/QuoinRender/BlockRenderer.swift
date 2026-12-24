@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// One paragraph of a rendered block, before the paragraphs are joined.

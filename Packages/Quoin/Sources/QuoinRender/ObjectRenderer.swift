@@ -1,6 +1,6 @@
 import AppKit
 import ImageIO
-import MDViewerKit
+import BitViewKit
 import MermaidRender
 import QuoinCore
 import VinculumRender
@@ -446,7 +446,7 @@ extension AttributedRenderer {
         case .needsPermission(let path, let url):
             symbol = "lock"
             title = "Image needs permission"
-            detail = "\(path) is in a folder MD Viewer cannot read."
+            detail = "\(path) is in a folder BitView cannot read."
             button = "Allow Access…"
             action = .allowAccess(url)
         case .unreadable, .file:

@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The message about the open file, shown in the bar over the page.
 struct BarContent {

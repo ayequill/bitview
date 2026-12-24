@@ -1,4 +1,4 @@
-# MD Viewer sample
+# BitView sample
 
 Every feature the app promises, in one document.
 
@@ -60,7 +60,7 @@ def fib(n: int) -> int:
 ```
 
 ```json
-{ "name": "MD Viewer", "offline": true, "version": 1 }
+{ "name": "BitView", "offline": true, "version": 1 }
 ```
 
 ```

@@ -1,17 +1,17 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// What the app remembers. Theme, text size and appearance live in `ThemeStore`.
 @MainActor
 enum Preferences {
     /// Posted when a mode or the spelling setting changes.
-    static let didChangeNotification = Notification.Name("MDViewerPreferencesDidChange")
+    static let didChangeNotification = Notification.Name("BitViewPreferencesDidChange")
 
     /// The tests run inside the app; what they remember must not be the user's.
     static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     static let defaults: UserDefaults = {
-        let suite = "com.ayequill.mdviewer.tests"
+        let suite = "com.ayequill.bitview.tests"
         guard isHostingTests, let defaults = UserDefaults(suiteName: suite) else { return .standard }
         defaults.removePersistentDomain(forName: suite)
         return defaults
@@ -20,7 +20,7 @@ enum Preferences {
     static let themes = ThemeStore(
         defaults: defaults,
         themesFolder: (isHostingTests ? URL.temporaryDirectory : URL.applicationSupportDirectory)
-            .appending(path: "MD Viewer/Themes", directoryHint: .isDirectory))
+            .appending(path: "BitView/Themes", directoryHint: .isDirectory))
 
     static var focusMode: Bool {
         get { defaults.bool(forKey: "focusMode") }

@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// What Copy Document puts on the pasteboard.

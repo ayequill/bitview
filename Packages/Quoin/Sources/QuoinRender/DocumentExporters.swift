@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import MDViewerKit
+import BitViewKit
 import MermaidRender
 import NaturalLanguage
 import QuoinCore
@@ -590,7 +590,7 @@ final class PrintedPages {
     func pdfData(title: String) throws -> Data {
         var box = CGRect(origin: .zero, size: paper)
         let data = NSMutableData()
-        let information = [kCGPDFContextTitle: title, kCGPDFContextCreator: "MD Viewer"] as [CFString: Any]
+        let information = [kCGPDFContextTitle: title, kCGPDFContextCreator: "BitView"] as [CFString: Any]
         guard let consumer = CGDataConsumer(data: data),
               let context = CGContext(consumer: consumer, mediaBox: &box, information as CFDictionary)
         else { throw DocumentExporters.ExportError.conversionFailed }

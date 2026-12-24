@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 @MainActor
 protocol FolderSidebarDelegate: AnyObject {

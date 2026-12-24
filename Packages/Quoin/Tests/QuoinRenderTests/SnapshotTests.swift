@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 import Testing
 @testable import QuoinRender

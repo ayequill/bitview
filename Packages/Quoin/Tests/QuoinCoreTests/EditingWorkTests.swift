@@ -1,4 +1,4 @@
-import MDViewerKit
+import BitViewKit
 import XCTest
 @testable import QuoinCore
 

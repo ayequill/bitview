@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// One Markdown file. The only place that reads and writes it.
 final class MarkdownDocument: NSDocument {

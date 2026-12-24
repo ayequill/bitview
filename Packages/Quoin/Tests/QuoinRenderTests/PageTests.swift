@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import PDFKit
 import QuoinCore
 import Testing
@@ -187,7 +187,7 @@ private func drawnText(in text: NSAttributedString) -> String {
         #expect(damaged.detail.string == "The file is damaged or not an image.")
         let forbidden = try #require(placeholders(in: page("![x](locked.png)\n", with: renderer).page.attributed).first)
         #expect(forbidden.title.string == "Image needs permission")
-        #expect(forbidden.detail.string == "locked.png is in a folder MD Viewer cannot read.")
+        #expect(forbidden.detail.string == "locked.png is in a folder BitView cannot read.")
         #expect(forbidden.button == "Allow Access…")
         #expect(forbidden.action == .allowAccess(folder.appending(path: "locked.png").standardizedFileURL))
     }

@@ -1,6 +1,6 @@
 # Acknowledgements
 
-MD Viewer is built with the following open source software. Each project's licence is reproduced in full below.
+BitView is built with the following open source software. Each project's licence is reproduced in full below.
 
 ## Quoin
 

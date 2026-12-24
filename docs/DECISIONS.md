@@ -8,4 +8,4 @@ One line each: decision, why, and the cost if it is wrong. These win over older 
 - **Math font:** the system's STIX Two Math. No fonts are bundled, because the engine's own are not MIT, BSD or Apache. Cost if wrong: formulas need a font licence decision.
 - **Dependencies:** exact versions only.
 - **Speed limits:** measured in `scripts/verify.sh`. Numbers taken while the machine is under heavy load are reported, not used to decide anything.
-- **Design tokens:** one copy, in `Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json`.
+- **Design tokens:** one copy, in `Packages/BitViewKit/Sources/BitViewKit/Themes/Resources/tokens.json`.

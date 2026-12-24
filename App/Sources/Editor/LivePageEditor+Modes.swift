@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// Focus and typewriter modes (spec, section 6).

@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// Words the "can't be opened" alerts.
 struct OpenFailure: Equatable {
@@ -21,7 +21,7 @@ struct OpenFailure: Equatable {
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size > Self.sizeLimit else { return nil }
             let megabytes = Int((Double(size) / 1_000_000).rounded())
-            self.init(url, "The file is \(megabytes) MB. MD Viewer opens files up to 50 MB.")
+            self.init(url, "The file is \(megabytes) MB. BitView opens files up to 50 MB.")
         } catch CocoaError.fileReadNoSuchFile {
             self.init(url, "The file was moved or deleted.", canReveal: false)
         } catch {
@@ -33,7 +33,7 @@ struct OpenFailure: Equatable {
         var current: NSError? = error as NSError
         while let error = current {
             if error as any Error is MarkdownFileError {
-                self.init(url, "The file is not text, or it uses an encoding MD Viewer does not know. The file has not been changed.")
+                self.init(url, "The file is not text, or it uses an encoding BitView does not know. The file has not been changed.")
                 return
             }
             if error.domain == NSCocoaErrorDomain, error.code == NSFileReadNoPermissionError {

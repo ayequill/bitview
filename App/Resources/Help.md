@@ -1,6 +1,6 @@
-# MD Viewer Help
+# BitView Help
 
-MD Viewer shows a Markdown file as a finished page that you can edit in place. It never uses the internet.
+BitView shows a Markdown file as a finished page that you can edit in place. It never uses the internet.
 
 ## Editing
 
@@ -11,7 +11,7 @@ A file opens for reading. Click any text to edit it: the block you are in shows 
 - Backspace just after a heading, list or quote mark removes the whole mark.
 - ⌘-click a link to open it.
 
-Documents save themselves, and ⌘S saves at once. MD Viewer only writes the characters you change. Line endings, encoding and the final newline stay as they were.
+Documents save themselves, and ⌘S saves at once. BitView only writes the characters you change. Line endings, encoding and the final newline stay as they were.
 
 If another app changes a file you have not edited, the page updates. If you have unsaved edits, a bar lets you choose between the version on disk and yours.
 

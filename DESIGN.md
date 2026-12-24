@@ -1,5 +1,5 @@
 ---
-name: MD Viewer
+name: BitView
 description: A Markdown page you can read and edit in place, on a cool white board with one non-printing blue.
 colors:
   board-white: "#FCFDFE"
@@ -102,9 +102,9 @@ components:
     textColor: "#FFFFFF"
 ---
 
-# Design System: MD Viewer
+# Design System: BitView
 
-The frontmatter holds the default theme, Board. `Packages/MDViewerKit/Sources/MDViewerKit/Themes/Resources/tokens.json` holds every value for all four themes in both appearances and is what the app is built from. `docs/design/spec.md` describes each surface and state.
+The frontmatter holds the default theme, Board. `Packages/BitViewKit/Sources/BitViewKit/Themes/Resources/tokens.json` holds every value for all four themes in both appearances and is what the app is built from. `docs/design/spec.md` describes each surface and state.
 
 ## Overview
 
@@ -112,7 +112,7 @@ The frontmatter holds the default theme, Board. `Packages/MDViewerKit/Sources/MD
 
 Before pages were made on screens, they were pasted up on white board. Notes were written straight onto the board in a pale blue that the printer's camera could not see. The person at the board saw text and notes together. The reader only ever saw the text.
 
-MD Viewer works the same way. The document is ink. Everything that belongs to the act of editing is blue: Markdown marks, the caret, the selection, find hits. Click a sentence and its blue marks appear around it with the page unmoved. Leave, and they are gone. Print or export to PDF, and there is no blue at all.
+BitView works the same way. The document is ink. Everything that belongs to the act of editing is blue: Markdown marks, the caret, the selection, find hits. Click a sentence and its blue marks appear around it with the page unmoved. Leave, and they are gone. Print or export to PDF, and there is no blue at all.
 
 The board is cool white, not cream. The dark appearance is the same board under a lamp: graphite, pale ink, the same blue made lighter. The window around the page is plain macOS.
 

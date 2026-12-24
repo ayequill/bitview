@@ -58,7 +58,7 @@ enum FolderAccess {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.directoryURL = folder
-        panel.message = "Choose “\(folder.lastPathComponent)” to let MD Viewer save files in it."
+        panel.message = "Choose “\(folder.lastPathComponent)” to let BitView save files in it."
         panel.prompt = "Allow"
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let chosen = panel.url else { return answered(false) }

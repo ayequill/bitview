@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The find bar over the page (spec, section 5): search field with the count inside, previous
 /// and next, Replace and Done, and a second row for replacing.

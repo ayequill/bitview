@@ -17,7 +17,7 @@ let package = Package(
         .package(path: "../MermaidKit"),
         // Vinculum 1.5.0 without its bundled fonts.
         .package(path: "../Vinculum"),
-        .package(path: "../MDViewerKit"),
+        .package(path: "../BitViewKit"),
     ],
     targets: [
         .target(
@@ -36,7 +36,7 @@ let package = Package(
                 .product(name: "MermaidLayout", package: "MermaidKit"),
                 .product(name: "MermaidRender", package: "MermaidKit"),
                 .product(name: "VinculumRender", package: "Vinculum"),
-                .product(name: "MDViewerKit", package: "MDViewerKit"),
+                .product(name: "BitViewKit", package: "BitViewKit"),
             ],
             // Upstream's Swift 5 mode: the caret and viewport code is not
             // yet clean under Swift 6 checking.
@@ -45,11 +45,11 @@ let package = Package(
         .testTarget(
             name: "QuoinCoreTests",
             // The round-trip tests read and write through the app's own file type.
-            dependencies: ["QuoinCore", .product(name: "MDViewerKit", package: "MDViewerKit")]
+            dependencies: ["QuoinCore", .product(name: "BitViewKit", package: "BitViewKit")]
         ),
         .testTarget(
             name: "QuoinRenderTests",
-            dependencies: ["QuoinRender", "QuoinCore", .product(name: "MDViewerKit", package: "MDViewerKit")],
+            dependencies: ["QuoinRender", "QuoinCore", .product(name: "BitViewKit", package: "BitViewKit")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

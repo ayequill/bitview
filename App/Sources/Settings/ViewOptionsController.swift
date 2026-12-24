@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The View options popover: theme samples, text size, focus and typewriter.
 final class ViewOptionsController: NSViewController {

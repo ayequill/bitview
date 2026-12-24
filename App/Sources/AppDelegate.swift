@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showHelpDocument(_ sender: Any?) {
-        show(bundled: "Help", titled: "MD Viewer Help", in: \.help, sender)
+        show(bundled: "Help", titled: "BitView Help", in: \.help, sender)
     }
 
     @objc func showAcknowledgements(_ sender: Any?) {

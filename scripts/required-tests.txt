@@ -3,45 +3,45 @@
 # Performance tests are XCTest so they run serially, apart from the Swift Testing suites.
 
 # Saving
-unedited-bytes-kept-decoder    MDViewerKitTests/MarkdownFileTests/roundTripsByteForByte
-unedited-bytes-kept-document   MDViewerTests/DocumentTests/savingUneditedDocumentKeepsBytes
-undecodable-file-rejected      MDViewerTests/DocumentTests/openingUndecodableFileFailsAndLeavesItUntouched
+unedited-bytes-kept-decoder    BitViewKitTests/MarkdownFileTests/roundTripsByteForByte
+unedited-bytes-kept-document   BitViewTests/DocumentTests/savingUneditedDocumentKeepsBytes
+undecodable-file-rejected      BitViewTests/DocumentTests/openingUndecodableFileFailsAndLeavesItUntouched
 
 # Live editing
-reveal-source-at-caret         MDViewerTests/LiveEditingTests/revealsSourceOnlyForBlockHoldingCaret
-headings                       MDViewerTests/LiveEditingTests/rendersHeadings
-bold                           MDViewerTests/LiveEditingTests/rendersBold
-italic                         MDViewerTests/LiveEditingTests/rendersItalic
-strikethrough                  MDViewerTests/LiveEditingTests/rendersStrikethrough
-inline-code                    MDViewerTests/LiveEditingTests/rendersInlineCode
-links                          MDViewerTests/LiveEditingTests/rendersLinks
-lists                          MDViewerTests/LiveEditingTests/rendersLists
-task-checkboxes                MDViewerTests/LiveEditingTests/togglingCheckboxEditsSource
-blockquotes                    MDViewerTests/LiveEditingTests/rendersBlockquotes
-code-blocks                    MDViewerTests/LiveEditingTests/rendersCodeBlocks
-tables                         MDViewerTests/LiveEditingTests/rendersTables
-rules                          MDViewerTests/LiveEditingTests/rendersRules
-local-images                   MDViewerTests/LiveEditingTests/loadsImageByRelativePath
-remote-image-placeholder       MDViewerTests/LiveEditingTests/showsPlaceholderForRemoteImage
+reveal-source-at-caret         BitViewTests/LiveEditingTests/revealsSourceOnlyForBlockHoldingCaret
+headings                       BitViewTests/LiveEditingTests/rendersHeadings
+bold                           BitViewTests/LiveEditingTests/rendersBold
+italic                         BitViewTests/LiveEditingTests/rendersItalic
+strikethrough                  BitViewTests/LiveEditingTests/rendersStrikethrough
+inline-code                    BitViewTests/LiveEditingTests/rendersInlineCode
+links                          BitViewTests/LiveEditingTests/rendersLinks
+lists                          BitViewTests/LiveEditingTests/rendersLists
+task-checkboxes                BitViewTests/LiveEditingTests/togglingCheckboxEditsSource
+blockquotes                    BitViewTests/LiveEditingTests/rendersBlockquotes
+code-blocks                    BitViewTests/LiveEditingTests/rendersCodeBlocks
+tables                         BitViewTests/LiveEditingTests/rendersTables
+rules                          BitViewTests/LiveEditingTests/rendersRules
+local-images                   BitViewTests/LiveEditingTests/loadsImageByRelativePath
+remote-image-placeholder       BitViewTests/LiveEditingTests/showsPlaceholderForRemoteImage
 
 # Editing commands
-autosave                       MDViewerTests/DocumentTests/autosaveWritesEditsToSameFile
-undo-redo                      MDViewerTests/LiveEditingTests/undoAndRedoRestoreText
-find                           MDViewerTests/LiveEditingTests/findLocatesTextInRenderedBlocks
+autosave                       BitViewTests/DocumentTests/autosaveWritesEditsToSameFile
+undo-redo                      BitViewTests/LiveEditingTests/undoAndRedoRestoreText
+find                           BitViewTests/LiveEditingTests/findLocatesTextInRenderedBlocks
 
 # Interface
-light-and-dark                 MDViewerTests/AppearanceTests/followsSystemAppearance
-outline-sidebar                MDViewerTests/SidebarTests/outlineListsHeadingsAndJumps
-folder-sidebar                 MDViewerTests/SidebarTests/folderListsAndOpensMarkdownFiles
+light-and-dark                 BitViewTests/AppearanceTests/followsSystemAppearance
+outline-sidebar                BitViewTests/SidebarTests/outlineListsHeadingsAndJumps
+folder-sidebar                 BitViewTests/SidebarTests/folderListsAndOpensMarkdownFiles
 syntax-highlighting            QuoinRenderTests/SyntaxHighlightingTests/highlightsCode
-pdf-export                     MDViewerTests/ExportTests/exportsPDF
-html-export                    MDViewerTests/HTMLExportTests/exportsHTML
-copy-document                  MDViewerTests/CopyDocumentTests/copiesPlainTextAsAReaderSeesIt
-focus-mode                     MDViewerTests/WritingModeTests/focusModeDimsOtherBlocks
-typewriter-mode                MDViewerTests/WritingModeTests/typewriterModeKeepsCaretLineCentred
-quick-look-preview             MDViewerTests/QuickLookPreviewTests/previewRendersMarkdown
-custom-themes                  MDViewerKitTests/CustomThemeTests/harbourResolvesExactly
-custom-themes-applied          MDViewerTests/CustomThemeApplicationTests/testChosenThemeColoursTheOpenPage
+pdf-export                     BitViewTests/ExportTests/exportsPDF
+html-export                    BitViewTests/HTMLExportTests/exportsHTML
+copy-document                  BitViewTests/CopyDocumentTests/copiesPlainTextAsAReaderSeesIt
+focus-mode                     BitViewTests/WritingModeTests/focusModeDimsOtherBlocks
+typewriter-mode                BitViewTests/WritingModeTests/typewriterModeKeepsCaretLineCentred
+quick-look-preview             BitViewTests/QuickLookPreviewTests/previewRendersMarkdown
+custom-themes                  BitViewKitTests/CustomThemeTests/harbourResolvesExactly
+custom-themes-applied          BitViewTests/CustomThemeApplicationTests/testChosenThemeColoursTheOpenPage
 
 # Math and diagrams
 math                           QuoinRenderTests/MathTests/rendersInlineAndBlockMath
@@ -52,9 +52,9 @@ mermaid-state                  QuoinRenderTests/MermaidTests/rendersStateDiagram
 mermaid-er                     QuoinRenderTests/MermaidTests/rendersERDiagram
 
 # Performance (each of these prints its PERF line)
-open-1mb                       MDViewerTests/PerformanceTests/testOpenOneMegabyte
-keystroke-p95                  MDViewerTests/PerformanceTests/testKeystrokeP95
-scroll-p95                     MDViewerTests/PerformanceTests/testScrollStepP95
+open-1mb                       BitViewTests/PerformanceTests/testOpenOneMegabyte
+keystroke-p95                  BitViewTests/PerformanceTests/testKeystrokeP95
+scroll-p95                     BitViewTests/PerformanceTests/testScrollStepP95
 
 # Incremental parsing and the cost of a keystroke
 incremental-equals-full-parse  QuoinCoreTests/IncrementalParseTests/testRandomEditsMatchAFullParse
@@ -62,35 +62,55 @@ incremental-equals-full-list   QuoinCoreTests/IncrementalParseTests/testRandomEd
 keystroke-work-is-constant     QuoinCoreTests/KeystrokeWorkTests/testWorkPerKeystrokeDoesNotGrowWithTheDocument
 
 # Data loss: one line per test
-data-safety:typing-after-a-mid-word-save-is-still-unsaved MDViewerTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
-data-safety:reload-that-only-changes-accent-form-keeps-storage-in-step MDViewerTests/DataSafetyTests/reloadThatOnlyChangesAccentFormKeepsStorageInStep
-data-safety:replace-all-writes-composed-text-first MDViewerTests/DataSafetyTests/replaceAllWritesComposedTextFirst
-data-safety:undo-throws-composed-text-away-and-stays-undoable MDViewerTests/DataSafetyTests/undoThrowsComposedTextAwayAndStaysUndoable
-data-safety:committing-pending-text-marks-the-document-edited MDViewerTests/DataSafetyTests/committingPendingTextMarksTheDocumentEdited
-data-safety:reloading-images-keeps-undo MDViewerTests/DataSafetyTests/reloadingImagesKeepsUndo
-data-safety:export-waits-for-the-whole-of-a-large-file MDViewerTests/DataSafetyTests/exportWaitsForTheWholeOfALargeFile
-data-safety:searching-leaves-the-document-alone MDViewerTests/DataSafetyTests/searchingLeavesTheDocumentAlone
-text-fault:turning-code-block-off-keeps-the-code MDViewerTests/TextFaultTests/turningCodeBlockOffKeepsTheCode
-text-fault:replace-all-keeps-the-endings-between-hits MDViewerTests/TextFaultTests/replaceAllKeepsTheEndingsBetweenHits
-text-fault:multi-line-commands-keep-each-lines-ending MDViewerTests/TextFaultTests/multiLineCommandsKeepEachLinesEnding
-text-fault:nested-tab-keeps-each-lines-ending MDViewerTests/TextFaultTests/nestedTabKeepsEachLinesEnding
-text-fault:dragged-text-keeps-its-endings MDViewerTests/TextFaultTests/draggedTextKeepsItsEndings
-text-fault:shift-tab-outdents-tab-indented-items MDViewerTests/TextFaultTests/shiftTabOutdentsTabIndentedItems
-text-fault:return-on-an-empty-tab-indented-item-outdents-it MDViewerTests/TextFaultTests/returnOnAnEmptyTabIndentedItemOutdentsIt
-text-fault:inline-formats-combine MDViewerTests/TextFaultTests/inlineFormatsCombine
-text-fault:nul-characters-never-reach-the-file MDViewerTests/TextFaultTests/nulCharactersNeverReachTheFile
-text-fault:hidden-characters-have-nothing-to-show MDViewerTests/TextFaultTests/hiddenCharactersHaveNothingToShow
-text-fault:upper-case-across-blocks-leaves-the-marks MDViewerTests/TextFaultTests/upperCaseAcrossBlocksLeavesTheMarks
-text-fault:services-cannot-write-rendered-text-over-source MDViewerTests/TextFaultTests/servicesCannotWriteRenderedTextOverSource
-text-fault:upper-case-keeps-each-lines-ending MDViewerTests/TextFaultTests/upperCaseKeepsEachLinesEnding
-file-safety:typing-after-a-mid-word-save-is-still-unsaved MDViewerTests/FileSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
-file-safety:undo-after-use-version-on-disk-stays-unsaved MDViewerTests/FileSafetyTests/undoAfterUseVersionOnDiskStaysUnsaved
-file-safety:the-copy-of-a-deleted-file-is-not-dropped-silently MDViewerTests/FileSafetyTests/theCopyOfADeletedFileIsNotDroppedSilently
-file-safety:closing-before-access-is-given-asks-and-cancelling-answers MDViewerTests/FileSafetyTests/closingBeforeAccessIsGivenAsksAndCancellingAnswers
-file-safety:quitting-with-a-blocked-document-asks MDViewerTests/FileSafetyTests/quittingWithABlockedDocumentAsks
-file-safety:autosave-never-writes-into-the-trash MDViewerTests/FileSafetyTests/autosaveNeverWritesIntoTheTrash
-file-safety:a-file-that-cannot-be-read-at-save-is-not-overwritten MDViewerTests/FileSafetyTests/aFileThatCannotBeReadAtSaveIsNotOverwritten
-file-safety:keep-mine-still-works-where-versions-cannot-be-kept MDViewerTests/FileSafetyTests/keepMineStillWorksWhereVersionsCannotBeKept
-file-safety:the-wrong-folder-is-not-remembered MDViewerTests/FileSafetyTests/theWrongFolderIsNotRemembered
-file-safety:text-still-being-composed-is-not-replaced-by-a-reload MDViewerTests/FileSafetyTests/textStillBeingComposedIsNotReplacedByAReload
-file-safety:allowing-image-access-keeps-undo MDViewerTests/FileSafetyTests/allowingImageAccessKeepsUndo
+data-safety:typing-after-a-mid-word-save-is-still-unsaved BitViewTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
+data-safety:reload-that-only-changes-accent-form-keeps-storage-in-step BitViewTests/DataSafetyTests/reloadThatOnlyChangesAccentFormKeepsStorageInStep
+data-safety:replace-all-writes-composed-text-first BitViewTests/DataSafetyTests/replaceAllWritesComposedTextFirst
+data-safety:undo-throws-composed-text-away-and-stays-undoable BitViewTests/DataSafetyTests/undoThrowsComposedTextAwayAndStaysUndoable
+data-safety:committing-pending-text-marks-the-document-edited BitViewTests/DataSafetyTests/committingPendingTextMarksTheDocumentEdited
+data-safety:reloading-images-keeps-undo BitViewTests/DataSafetyTests/reloadingImagesKeepsUndo
+data-safety:export-waits-for-the-whole-of-a-large-file BitViewTests/DataSafetyTests/exportWaitsForTheWholeOfALargeFile
+data-safety:searching-leaves-the-document-alone BitViewTests/DataSafetyTests/searchingLeavesTheDocumentAlone
+text-fault:turning-code-block-off-keeps-the-code BitViewTests/TextFaultTests/turningCodeBlockOffKeepsTheCode
+text-fault:replace-all-keeps-the-endings-between-hits BitViewTests/TextFaultTests/replaceAllKeepsTheEndingsBetweenHits
+text-fault:multi-line-commands-keep-each-lines-ending BitViewTests/TextFaultTests/multiLineCommandsKeepEachLinesEnding
+text-fault:nested-tab-keeps-each-lines-ending BitViewTests/TextFaultTests/nestedTabKeepsEachLinesEnding
+text-fault:dragged-text-keeps-its-endings BitViewTests/TextFaultTests/draggedTextKeepsItsEndings
+text-fault:shift-tab-outdents-tab-indented-items BitViewTests/TextFaultTests/shiftTabOutdentsTabIndentedItems
+text-fault:return-on-an-empty-tab-indented-item-outdents-it BitViewTests/TextFaultTests/returnOnAnEmptyTabIndentedItemOutdentsIt
+text-fault:inline-formats-combine BitViewTests/TextFaultTests/inlineFormatsCombine
+text-fault:nul-characters-never-reach-the-file BitViewTests/TextFaultTests/nulCharactersNeverReachTheFile
+text-fault:hidden-characters-have-nothing-to-show BitViewTests/TextFaultTests/hiddenCharactersHaveNothingToShow
+text-fault:upper-case-across-blocks-leaves-the-marks BitViewTests/TextFaultTests/upperCaseAcrossBlocksLeavesTheMarks
+text-fault:services-cannot-write-rendered-text-over-source BitViewTests/TextFaultTests/servicesCannotWriteRenderedTextOverSource
+text-fault:upper-case-keeps-each-lines-ending BitViewTests/TextFaultTests/upperCaseKeepsEachLinesEnding
+file-safety:typing-after-a-mid-word-save-is-still-unsaved BitViewTests/FileSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
+file-safety:undo-after-use-version-on-disk-stays-unsaved BitViewTests/FileSafetyTests/undoAfterUseVersionOnDiskStaysUnsaved
+file-safety:the-copy-of-a-deleted-file-is-not-dropped-silently BitViewTests/FileSafetyTests/theCopyOfADeletedFileIsNotDroppedSilently
+file-safety:closing-before-access-is-given-asks-and-cancelling-answers BitViewTests/FileSafetyTests/closingBeforeAccessIsGivenAsksAndCancellingAnswers
+file-safety:quitting-with-a-blocked-document-asks BitViewTests/FileSafetyTests/quittingWithABlockedDocumentAsks
+file-safety:autosave-never-writes-into-the-trash BitViewTests/FileSafetyTests/autosaveNeverWritesIntoTheTrash
+file-safety:a-file-that-cannot-be-read-at-save-is-not-overwritten BitViewTests/FileSafetyTests/aFileThatCannotBeReadAtSaveIsNotOverwritten
+file-safety:keep-mine-still-works-where-versions-cannot-be-kept BitViewTests/FileSafetyTests/keepMineStillWorksWhereVersionsCannotBeKept
+file-safety:the-wrong-folder-is-not-remembered BitViewTests/FileSafetyTests/theWrongFolderIsNotRemembered
+file-safety:text-still-being-composed-is-not-replaced-by-a-reload BitViewTests/FileSafetyTests/textStillBeingComposedIsNotReplacedByAReload
+file-safety:allowing-image-access-keeps-undo BitViewTests/FileSafetyTests/allowingImageAccessKeepsUndo
+
+# Deep nesting must never overflow the stack
+nesting-parses-on-a-small-stack   QuoinCoreTests/NestingLimitTests/testHostileNestingParsesOnASmallStack
+nesting-deeper-marks-are-text     QuoinCoreTests/NestingLimitTests/testDeeperMarksAreTextInTheDeepestLevel
+nesting-code-and-rules-untouched  QuoinCoreTests/NestingLimitTests/testCodeAndRulesAreUntouched
+nesting-ordinary-text-untouched   QuoinCoreTests/NestingLimitTests/testOrdinaryTextIsNotMasked
+incremental-equals-full-nested    QuoinCoreTests/IncrementalParseTests/testRandomEditsInDeepNestingMatchAFullParse
+
+# Whole jobs, start to end
+walk:edit-undo-replace-close      BitViewTests/QAWalks/walk1EditUndoReplaceSaveCloseReopen
+walk:crlf-mark-emoji              BitViewTests/QAWalks/walk2CRLFWithByteOrderMarkAndEmoji
+walk:outside-write-while-unsaved  BitViewTests/QAWalks/walk3AnotherProgramWritesWhileThereAreUnsavedEdits
+walk:outside-write-then-close     BitViewTests/QAWalks/walk3eOutsideWriteThenCloseBeforeTheWatcherFires
+walk:moved-or-deleted             BitViewTests/QAWalks/walk4FileMovedOrDeletedWhileOpen
+walk:folder-renamed               BitViewTests/QAWalks/walk4cEnclosingFolderRenamedWithUnsavedText
+walk:sidebar-switching            BitViewTests/QAWalks/walk5SidebarSwitchingStraightAfterTyping
+walk:large-file-edited-at-once    BitViewTests/QAWalks/walk7OneMegabyteEditedNearTheEndAsSoonAsItOpens
+walk:hostile-files                BitViewTests/QAWalks/walk8HostileFile
+walk:deep-nesting-other-ways-in   BitViewTests/QAWalks/walk8DeepNestingOnEveryOtherWayIn
+walk:nul-refused                  BitViewTests/QAWalks/walk8NulWithoutMarkIsRefused

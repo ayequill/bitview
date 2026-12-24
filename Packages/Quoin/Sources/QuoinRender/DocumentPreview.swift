@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// A document drawn read-only, as Quick Look shows it: the default theme in the

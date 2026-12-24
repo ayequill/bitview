@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 
 /// The page: a TextKit 2 text view that lays a centred column, draws block
 /// decorations through its layout fragments, and hosts the page's buttons.

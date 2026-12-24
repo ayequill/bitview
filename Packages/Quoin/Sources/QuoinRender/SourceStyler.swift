@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// The active unit: its Markdown, character for character, with every mark

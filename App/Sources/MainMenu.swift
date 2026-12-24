@@ -20,7 +20,7 @@ enum MainMenu {
     }
 
     static func build(delegate: AppDelegate) -> NSMenu {
-        let name = "MD Viewer"
+        let name = "BitView"
         let mainMenu = NSMenu()
 
         mainMenu.addSubmenu(name, items: [
@@ -165,7 +165,7 @@ enum MainMenu {
         ])
 
         mainMenu.addSubmenu("Help", items: [
-            item("MD Viewer Help", #selector(AppDelegate.showHelpDocument)),
+            item("BitView Help", #selector(AppDelegate.showHelpDocument)),
             item("Acknowledgements", #selector(AppDelegate.showAcknowledgements)),
         ])
         return mainMenu

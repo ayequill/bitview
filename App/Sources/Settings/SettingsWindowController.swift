@@ -1,5 +1,5 @@
 import AppKit
-import MDViewerKit
+import BitViewKit
 import UniformTypeIdentifiers
 
 /// The one Settings pane.
@@ -8,8 +8,8 @@ final class SettingsWindowController: NSWindowController {
     private let themePopUp = NSPopUpButton()
     private let sizePopUp = NSPopUpButton()
     private let spellingSwitch = NSSwitch()
-    private let defaultAppButton = NSButton(title: "Open Markdown Files with MD Viewer", target: nil, action: nil)
-    private let defaultAppLabel = NSTextField(labelWithString: "MD Viewer opens Markdown files.")
+    private let defaultAppButton = NSButton(title: "Open Markdown Files with BitView", target: nil, action: nil)
+    private let defaultAppLabel = NSTextField(labelWithString: "BitView opens Markdown files.")
 
     private static let markdown = UTType("net.daringfireball.markdown")!
 

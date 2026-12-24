@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import MDViewerKit
+import BitViewKit
 import QuoinCore
 
 /// A document drawn as one attributed string for TextKit 2.
