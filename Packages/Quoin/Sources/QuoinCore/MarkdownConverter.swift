@@ -137,7 +137,7 @@ public enum MarkdownConverter {
         while true {
             let base = noteInput ?? parseInput
             let input = spans.isEmpty ? base : masking(spans, in: base)
-            document = Markdown.Document(parsing: input)
+            document = builder.parse(input)
             if spans.isEmpty { break }
             // A span cmark reads as part of something else is not claimed.
             let lines = LineIndex(source: input)
@@ -461,6 +461,7 @@ public enum MarkdownConverter {
         /// The latex of each display-math span, by its absolute offset.
         var formulas: [Int: String] = [:]
         var hasMaskedColons = false
+        private var hasHiddenMarks = false
         var stats = DocumentStats()
         var footnotes = FootnoteCollector()
         var definitions: [(definition: FootnoteDefinition, text: String)] = []
@@ -514,8 +515,16 @@ public enum MarkdownConverter {
 
         // MARK: Identity
 
+        /// The only way into swift-markdown, which must not see deep nesting.
+        mutating func parse(_ input: String) -> Markdown.Document {
+            guard let limited = NestingLimit.apply(to: input) else { return Markdown.Document(parsing: input) }
+            hasHiddenMarks = true
+            return Markdown.Document(parsing: limited)
+        }
+
         func restored(_ text: String) -> String {
-            hasMaskedColons ? text.replacingOccurrences(of: "\u{1A}", with: ":") : text
+            let text = hasHiddenMarks ? NestingLimit.restore(text) : text
+            return hasMaskedColons ? text.replacingOccurrences(of: "\u{1A}", with: ":") : text
         }
 
         /// Ids are assigned once every range has its final value.
@@ -690,7 +699,7 @@ public enum MarkdownConverter {
 
         private mutating func addFootnoteDefinitions(_ slice: String, lines: [ByteRange], range: ByteRange) {
             for (index, definition) in FootnoteCollector.parseDefinitions(slice).enumerated() {
-                let fragment = Markdown.Document(parsing: definition.content)
+                let fragment = parse(definition.content)
                 var blocks: [Block] = []
                 for child in fragment.children {
                     if let para = child as? Markdown.Paragraph {
@@ -783,12 +792,12 @@ public enum MarkdownConverter {
                     // "a $x$ b" into "a$x$b". Re-attach them.
                     result.append(contentsOf: boundaryWhitespace(text.prefix(
                         while: { $0 == " " || $0 == "\t" || $0 == "\n" })))
-                    let fragment = Markdown.Document(parsing: text)
+                    let fragment = parse(text)
                     for child in fragment.children {
                         if let para = child as? Markdown.Paragraph {
                             result.append(contentsOf: convertInlines(para.children))
                         } else {
-                            let plain = child.format()
+                            let plain = restored(child.format())
                             if !plain.isEmpty { result.append(.text(plain)) }
                         }
                     }

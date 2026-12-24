@@ -186,6 +186,40 @@ final class IncrementalParseTests: XCTestCase {
         return (incremental, total)
     }
 
+    /// Nesting below, at and above each of the parser's limits.
+    private static let nested: [String] = {
+        func repeated(_ text: String, _ count: Int) -> String { String(repeating: text, count: count) }
+        return [-2, 0, 3].flatMap { past -> [String] in
+            let containers = NestingLimit.containers + past, inlines = NestingLimit.inlines + past
+            return [
+                repeated(">", containers) + " quoted deep\nlazy continuation",
+                repeated("> ", containers - 1) + "- item in quotes",
+                repeated("- ", containers) + "bullets on one line",
+                (0..<containers).map { repeated("  ", $0) + "- level \($0)" }.joined(separator: "\n"),
+                (0..<containers / 2 + 1).map { repeated("\t", $0) + "1. tabbed \($0)" }.joined(separator: "\n"),
+                repeated("*a ", inlines) + "x" + repeated(" a*", inlines),
+                repeated("![", inlines) + "x" + repeated("](u)", inlines),
+                repeated(">", containers) + " " + repeated("**a ", 4) + "[g] $x$[^one]" + repeated(" a**", 4),
+                "```\n" + repeated(">", containers) + " " + repeated("- ", containers) + repeated("*a ", inlines) + "\n```",
+            ]
+        }
+    }()
+
+    func testRandomEditsInDeepNestingMatchAFullParse() throws {
+        for seed in first + 2000..<first + 2040 {
+            _ = try checkRun(seed: seed, steps: 10) { random in
+                var parts = (1...Int.random(in: 1...5, using: &random)).map { _ in
+                    Bool.random(using: &random)
+                        ? Self.nested.randomElement(using: &random)!
+                        : Self.blocks.randomElement(using: &random)!
+                }
+                if Bool.random(using: &random) { parts.append(Self.definitions.joined(separator: "\n\n")) }
+                return parts.joined(separator: "\n\n") + "\n"
+            }
+            if testRun?.failureCount ?? 0 > 0 { return }
+        }
+    }
+
     /// Fixed, so a failure repeats. Set QUOIN_FUZZ_SEED to look elsewhere.
     private var first: UInt64 {
         ProcessInfo.processInfo.environment["QUOIN_FUZZ_SEED"].flatMap { UInt64($0) } ?? 0
