@@ -1,6 +1,11 @@
 # BitView
 
-A small Markdown app for the Mac. Double-click a `.md` file and it opens as a finished page. Click anywhere and type: the page stays as it is, and only the block holding the caret shows its Markdown. BitView never uses the internet.
+A small Markdown app for the Mac. Double-click a `.md` file and it opens as a finished page. Click anywhere and type: the page stays as it is, and only the block holding the caret shows its Markdown. BitView never uses the internet. [Download it](#download).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="A BitView window with a folder of Markdown files on the left, the page in the middle and its outline on the right. The page shows a large flowchart with four decisions, two groups and a loop.">
+</picture>
 
 ## What it does
 
@@ -12,6 +17,29 @@ A small Markdown app for the Mac. Double-click a `.md` file and it opens as a fi
 - Previews Markdown files in Finder with Quick Look.
 
 Help ▸ BitView Help lists the shortcuts and the theme format, and Help ▸ Acknowledgements shows the licences of the software it is built with.
+
+Click a diagram and its Mermaid source opens below it. The rest of the page stays rendered.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/editing-dark.webp">
+  <img src="docs/images/editing-light.webp" alt="A page being edited. A small flowchart has its Mermaid source open below it, with the caret at the end of a line. The heading, numbered list and checkboxes around it are still rendered.">
+</picture>
+
+Sequence diagrams have numbered messages, loops, alternatives and notes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sequence-dark.webp">
+  <img src="docs/images/sequence-light.webp" alt="A sequence diagram with five participants and thirteen numbered messages, including a loop and a choice between answered and no answer.">
+</picture>
+
+Entity relationship diagrams show each table's columns and how the tables are linked.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/entities-dark.webp">
+  <img src="docs/images/entities-light.webp" alt="An entity relationship diagram of seven tables with their columns, joined by labelled one-to-many and many-to-many lines.">
+</picture>
+
+The pages in these pictures are in [`Fixtures/harbour-gauges`](Fixtures/harbour-gauges).
 
 ## Download
 
