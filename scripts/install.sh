@@ -102,7 +102,8 @@ require_not_running() {
                     fi
                     ;;
             esac
-        done < <(/usr/sbin/lsof -a -p "$pid" -d txt -Fn 2>/dev/null)
+        # lsof escapes accented letters unless the locale is UTF-8.
+        done < <(LC_ALL=en_US.UTF-8 /usr/sbin/lsof -a -p "$pid" -d txt -Fn 2>/dev/null)
     done
 }
 

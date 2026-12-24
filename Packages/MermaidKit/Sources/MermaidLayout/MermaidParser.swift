@@ -112,7 +112,9 @@ public enum MermaidParser {
     /// quadratic layout for tens of seconds; hosts fall back to showing the
     /// fenced source.
     public static let maxTextSize = 50_000
-    public static let maxEdges = 500
+    public static let maxEdges = 250
+    /// Subgraphs, or composite states, one inside another.
+    static let maxNesting = 32
 
     #if DEBUG
     /// Test instrumentation: called once for every chart a flowchart or pie
@@ -1159,6 +1161,17 @@ public enum MermaidParser {
         // that drew nothing because it couldn't read a statement isn't. A
         // subgraph's box is something drawn, as a node is.
         guard !nodes.isEmpty || !subgraphOrder.isEmpty || setAsideCount == 0 else { return nil }
+        // Layout recurses once per subgraph inside another. A reopened block
+        // can add to the tree without the blocks being written nested, so the
+        // tree itself is measured, level by level.
+        var level = Array(subgraphs.keys), depth = 0
+        while !level.isEmpty {
+            depth += 1
+            if depth > maxNesting { return nil }
+            level = level.flatMap { subgraphs[$0]?.childIDs ?? [] }
+            // Each block once per level, however many paths lead to it.
+            level = Array(Set(level))
+        }
         return Flowchart(
             direction: direction,
             nodes: order.compactMap { nodes[$0] },
@@ -1698,7 +1711,7 @@ public enum MermaidParser {
             if line.hasPrefix("state "), line.hasSuffix("{") { depth += 1; maxDepth = max(maxDepth, depth) }
             if line == "}" { depth = max(0, depth - 1) }
         }
-        guard maxDepth <= 32 else { return nil }
+        guard maxDepth <= maxNesting else { return nil }
 
         var index = 0
         var scopeCounter = 0

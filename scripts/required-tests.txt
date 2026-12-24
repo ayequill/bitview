@@ -62,6 +62,7 @@ incremental-equals-full-list   QuoinCoreTests/IncrementalParseTests/testRandomEd
 keystroke-work-is-constant     QuoinCoreTests/KeystrokeWorkTests/testWorkPerKeystrokeDoesNotGrowWithTheDocument
 nesting-random-stays-within    QuoinCoreTests/NestingLimitTests/testRandomNestingStaysWithinTheLimits
 nesting-lists-keep-16-levels   QuoinCoreTests/NestingLimitTests/testListsKeepSixteenLevelsWhateverTheIndent
+hostile-input-is-bounded      QuoinRenderTests/HostileInputTests/testHostileInputNeitherOverflowsNorStalls
 
 # Data loss: one line per test
 data-safety:typing-after-a-mid-word-save-is-still-unsaved BitViewTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved

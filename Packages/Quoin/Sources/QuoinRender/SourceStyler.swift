@@ -53,7 +53,9 @@ extension AttributedRenderer {
                 to: &objectLines, origin: unit.range.offset, preview: &preview, gap: theme.blocks.math.sourceGap,
                 minHeight: theme.blocks.math.minHeight, make: { formulaPicture(latex) },
                 failure: {
-                    let reason = MathParser.diagnostics(for: latex).first?.message ?? "the formula is incomplete"
+                    let reason = EngineLimits.drawsFormula(latex)
+                        ? MathParser.diagnostics(for: latex).first?.message ?? "the formula is incomplete"
+                        : "it is too long"
                     return "Can’t read this formula: \(reason)"
                 })
             lines = objectLines

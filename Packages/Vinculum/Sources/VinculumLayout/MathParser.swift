@@ -107,6 +107,14 @@ public enum MathParser {
             // whole group — so build the node and return it as the row.
             if case .command(let n) = token, let infix = InfixFraction(command: n) {
                 tokens.removeFirst()
+                // The row after it is another level, counted with the atoms.
+                let depth = currentDepth
+                guard depth < maxRuntimeDepth else {
+                    nodes.append(.unsupported("\\" + n))
+                    continue
+                }
+                currentDepth = depth + 1
+                defer { currentDepth = depth }
                 let numerator = nodes.count == 1 ? nodes[0] : .row(nodes)
                 let denomNodes = parseRow(&tokens, until: terminator)  // consumes the terminator
                 let denominator = denomNodes.count == 1 ? denomNodes[0] : .row(denomNodes)

@@ -43,6 +43,9 @@ public enum MathScanner {
         let chars = Array(text)
         var plain = ""
         var i = 0
+        // A search that found no closer holds for every later opener in what it
+        // read; without this, many openers with no closer take quadratic time.
+        var noDollarBefore = 0, noDouble = false, noBracket = false, noParen = false
 
         func flushPlain() {
             if !plain.isEmpty {
@@ -61,7 +64,11 @@ public enum MathScanner {
                     continue
                 }
                 // LaTeX display `\[ … \]` and inline `\( … \)` delimiters.
-                if next == "[", let close = findClosingBracket(in: chars, from: i + 2, closer: "]") {
+                if next == "[", !noBracket {
+                    guard let close = findClosingBracket(in: chars, from: i + 2, closer: "]") else {
+                        noBracket = true
+                        continue
+                    }
                     let latex = String(chars[(i + 2)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
                     if !latex.isEmpty {
                         flushPlain()
@@ -70,7 +77,11 @@ public enum MathScanner {
                         continue
                     }
                 }
-                if next == "(", let close = findClosingBracket(in: chars, from: i + 2, closer: ")") {
+                if next == "(", !noParen {
+                    guard let close = findClosingBracket(in: chars, from: i + 2, closer: ")") else {
+                        noParen = true
+                        continue
+                    }
                     let latex = String(chars[(i + 2)..<close])
                     flushPlain()
                     segments.append(.inlineMath(latex))
@@ -86,7 +97,9 @@ public enum MathScanner {
 
             // Display math: $$ … $$
             if i + 1 < chars.count, chars[i + 1] == "$" {
-                if let close = findClosingDouble(in: chars, from: i + 2) {
+                let close = noDouble ? nil : findClosingDouble(in: chars, from: i + 2)
+                noDouble = close == nil
+                if let close {
                     let latex = String(chars[(i + 2)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
                     if !latex.isEmpty {
                         flushPlain()
@@ -101,7 +114,8 @@ public enum MathScanner {
             }
 
             // Inline math: $ … $
-            if let close = findClosingSingle(in: chars, from: i + 1) {
+            if i + 1 >= noDollarBefore,
+               let close = findClosingSingle(in: chars, from: i + 1, readTo: &noDollarBefore) {
                 let latex = String(chars[(i + 1)..<close])
                 flushPlain()
                 segments.append(.inlineMath(latex))
@@ -143,7 +157,8 @@ public enum MathScanner {
     }
 
     /// Finds the index of a valid `$` closer for inline math, or nil.
-    private static func findClosingSingle(in chars: [Character], from start: Int) -> Int? {
+    /// When there is none, `readTo` is where the search gave up.
+    private static func findClosingSingle(in chars: [Character], from start: Int, readTo: inout Int) -> Int? {
         // Opener must not be immediately followed by whitespace or another `$`.
         guard start < chars.count, !chars[start].isWhitespace, chars[start] != "$" else { return nil }
         var i = start
@@ -180,6 +195,7 @@ public enum MathScanner {
             if !ch.isWhitespace { lastNonSpace = i }
             i += 1
         }
+        readTo = i
         return nil
     }
 }

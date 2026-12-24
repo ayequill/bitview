@@ -173,7 +173,7 @@ extension AttributedRenderer {
     }
 
     private func inlineMath(_ latex: String, _ style: InlineStyle) -> NSAttributedString {
-        if let formula = MathImageRenderer.attachmentString(
+        if EngineLimits.drawsFormula(latex), let formula = MathImageRenderer.attachmentString(
             latex: latex, display: false, mathTheme: theme.mathTheme(ink: style.color),
             baseSize: style.style.size) {
             let text = NSMutableAttributedString(attributedString: formula)

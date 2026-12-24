@@ -52,7 +52,11 @@ let package = Package(
         ),
         .testTarget(
             name: "QuoinRenderTests",
-            dependencies: ["QuoinRender", "QuoinCore", .product(name: "BitViewKit", package: "BitViewKit")],
+            dependencies: [
+                "QuoinRender", "QuoinCore", .product(name: "BitViewKit", package: "BitViewKit"),
+                // The hostile inputs are made from the formula parser's tables.
+                .product(name: "VinculumLayout", package: "Vinculum"),
+            ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

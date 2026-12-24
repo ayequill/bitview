@@ -39,6 +39,7 @@ public enum MathMacros {
             case .inlineMath(let s), .displayMath(let s): latex = s
             case .text: continue
             }
+            guard latex.utf8.count <= maxLength else { continue }
             collect(into: &table, from: latex)
         }
         return table
@@ -47,12 +48,14 @@ public enum MathMacros {
     /// Expands all macro uses in `latex`. Definition commands are stripped
     /// (they produce no output). Bounded by `limit` total expansions.
     public static func expand(_ latex: String, with table: MathMacroTable, limit: Int = 2000) -> String {
-        guard !table.isEmpty || latex.contains("\\newcommand") || latex.contains("\\def")
+        // Too long to be drawn, before or after expansion, is left as written.
+        guard latex.utf8.count <= maxLength, !table.isEmpty || latex.contains("\\newcommand") || latex.contains("\\def")
                 || latex.contains("\\renewcommand") else { return latex }
         let stripped = stripDefinitions(from: latex)
         guard !table.isEmpty else { return stripped }
         var budget = limit
-        return expandUses(stripped, table: table, depth: 0, budget: &budget)
+        let expanded = expandUses(stripped, table: table, depth: 0, budget: &budget)
+        return expanded.utf8.count <= maxLength ? expanded : latex
     }
 
     /// The definition commands' contribution to a block, so a
@@ -61,6 +64,10 @@ public enum MathMacros {
         expand(latex, with: table).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (latex.contains("\\newcommand") || latex.contains("\\def") || latex.contains("\\renewcommand"))
     }
+
+    /// The longest formula, in UTF-8 bytes, that macros are read from or
+    /// expanded into; repeated uses multiply without end.
+    static let maxLength = 20_000
 
     // MARK: - Collection
 
@@ -162,6 +169,7 @@ public enum MathMacros {
         var i = 0
         var expandedAny = false
         while i < chars.count {
+            if out.utf8.count > maxLength { return out }
             guard chars[i] == "\\" else { out.append(chars[i]); i += 1; continue }
             let (name, afterName) = readCommandName(chars, i + 1)
             guard let macro = table.macros[name], !name.isEmpty else {
@@ -199,7 +207,7 @@ public enum MathMacros {
         let chars = Array(body)
         var out = ""
         var i = 0
-        while i < chars.count {
+        while i < chars.count, out.utf8.count <= maxLength {
             if chars[i] == "#", i + 1 < chars.count, chars[i + 1].isNumber,
                let n = Int(String(chars[i + 1])), n >= 1, n <= args.count {
                 out.append(args[n - 1]); i += 2

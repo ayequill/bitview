@@ -18,6 +18,7 @@ public struct SyntaxToken: Hashable, Sendable {
 public enum SyntaxHighlighter {
 
     public static func highlight(code: String, language: String?) -> [SyntaxToken] {
+        guard code.utf8.count <= EngineLimits.colouredBytes else { return [] }
         let profile = LanguageProfile.profile(for: language)
         let chars = Array(code)
         var tokens: [SyntaxToken] = []

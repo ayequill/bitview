@@ -389,7 +389,7 @@ struct QAWalks {
     }
 
     @Test(.timeLimit(.minutes(3)), arguments: [
-        "longLine", "deepQuote", "deepList", "deepEmphasis", "largeDeepQuote", "largeDeepList", "unclosedFence",
+        "chainedFraction", "longLine", "deepQuote", "deepList", "deepEmphasis", "largeDeepQuote", "largeDeepList", "unclosedFence",
         "unclosedMath", "nulWithMark",
     ])
     func walk8HostileFile(name: String) async throws {
@@ -398,6 +398,9 @@ struct QAWalks {
         switch name {
         case "longLine":
             data = Data(("needle " + String(repeating: "word ", count: 30_000) + "\n\nafter\n").utf8)
+        case "chainedFraction":
+            data = Data(("needle\n\n$" + String(repeating: "a\\over ", count: 5_000) + "a$\n\n$$\n"
+                + String(repeating: "a\\atop ", count: 300) + "a\n$$\n").utf8)
         case "deepQuote":
             data = Data((deepQuote + "\nafter\n").utf8)
         case "deepList":

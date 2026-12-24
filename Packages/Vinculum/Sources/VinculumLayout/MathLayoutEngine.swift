@@ -36,6 +36,8 @@ public struct MathLayoutEngine: Sendable {
     /// exponent inside √(x²) or a denominator rides lower. Propagated by
     /// sub-context copies of the engine, like `colorOverride`.
     var cramped = false
+    /// How many boxes are being laid out around this one.
+    var depth = 0
     /// The size the current material would have at TEXT/DISPLAY style — the
     /// anchor a FORCED style (`\displaystyle` et al.) scales from. Fraction
     /// parts, radical degrees, and substacks move the anchor with their own
@@ -101,8 +103,15 @@ public struct MathLayoutEngine: Sendable {
 
     // MARK: - Node dispatch
 
+    /// The parser bounds the trees it makes; this bounds any tree at all.
+    static let maxDepth = 200
+
     func box(for node: MathNode, size s: CGFloat, style: MathStyle) -> MathBox {
-        let box = dispatch(node, size: s, style: style)
+        var inner = self
+        inner.depth += 1
+        let box = depth < Self.maxDepth
+            ? inner.dispatch(node, size: s, style: style)
+            : glyphBox("…", size: s, italic: false)
         // Hit-testing substrate: record where this subtree landed. Parents
         // translate the region with the other elements via placed(at:).
         if collectHitRegions, !isInvisible(node) {

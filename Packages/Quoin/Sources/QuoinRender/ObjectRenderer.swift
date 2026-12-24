@@ -232,6 +232,7 @@ extension AttributedRenderer {
     /// The diagram as a picture no wider than the column and no taller than the
     /// tokens allow.
     func diagramPicture(_ source: String) -> (image: NSImage, size: CGSize)? {
+        guard EngineLimits.drawsDiagram(source) else { return nil }
         let input = diagramInput(source)
         let metrics = theme.blocks.diagram
         guard let string = MermaidRenderer.attachmentString(
@@ -283,7 +284,7 @@ extension AttributedRenderer {
     /// A display formula at the size the tokens give.
     func formulaPicture(_ latex: String) -> (image: NSImage, size: CGSize)? {
         // Vinculum sets display math 1.15 times its base size.
-        guard let formula = MathImageRenderer.rendered(
+        guard EngineLimits.drawsFormula(latex), let formula = MathImageRenderer.rendered(
             latex: latex, display: true, mathTheme: theme.mathTheme(ink: theme[.text]),
             baseSize: theme[.mathDisplay].size / 1.15)
         else { return nil }

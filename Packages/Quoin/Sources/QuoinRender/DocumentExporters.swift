@@ -75,6 +75,9 @@ public enum DocumentExporters {
             let name = format == .mermaid ? "Mermaid \(type.name)" : type.name
             return .source(label: "\(name), shown as source because this diagram type is not supported")
         }
+        guard EngineLimits.drawsDiagram(source) else {
+            return .source(label: "Diagram, shown as source because it can’t be read")
+        }
         let input = light.diagramInput(source)
         let label = HTMLExporter.escapeAttribute(BlockAccessibility.diagramLabel(
             narration: MermaidRenderer.altText(source: input.source)))
@@ -92,6 +95,9 @@ public enum DocumentExporters {
     /// A formula as SVG outlines, so no font is needed to read it. Sized in
     /// `em`, so it follows the text around it, and inked in the text's colour.
     private static func mathSVG(_ latex: String, display: Bool, theme: ResolvedTheme) -> HTMLExporter.Picture {
+        guard EngineLimits.drawsFormula(latex) else {
+            return .source(label: "Math, shown as source because it can’t be read")
+        }
         let font = MathFont.system
         let node = MathParser.parse(latex)
         let size = theme[display ? .mathDisplay : .body].size
