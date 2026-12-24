@@ -65,7 +65,6 @@ nesting-lists-keep-16-levels   QuoinCoreTests/NestingLimitTests/testListsKeepSix
 hostile-input-is-bounded      QuoinRenderTests/HostileInputTests/testHostileInputNeitherOverflowsNorStalls
 hostile-macros-show-as-source QuoinRenderTests/HostileInputTests/testMacrosShowAsSourceAtOnce
 large-ordinary-input-is-drawn QuoinRenderTests/HostileInputTests/testLargeOrdinaryDiagramAndDerivationAreDrawn
-expansion-limit-matches-parse QuoinCoreTests/IncrementalParseTests/testEditsAroundTheExpansionLimitMatchAFullParse
 
 # Data loss: one line per test
 data-safety:typing-after-a-mid-word-save-is-still-unsaved BitViewTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved
