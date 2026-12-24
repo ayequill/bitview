@@ -26,6 +26,12 @@ settings:
     Release:
       # Keeps get-task-allow and friends out of the shipped entitlements.
       CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+      # The linker's debug map names every object file by its full path, which would put the
+      # builder's home folder in the shipped app. Strip it before signing; the dSYMs beside the
+      # app keep the symbols. Only debug entries go, so tests can still load into the app.
+      DEPLOYMENT_POSTPROCESSING: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      STRIP_STYLE: debugging
 targets:
   BitView:
     type: application

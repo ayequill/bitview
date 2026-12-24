@@ -16,7 +16,8 @@ BUNDLE_ID="com.ayequill.bitview"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 # Outside the project and every folder macOS guards with a permission dialog.
 DERIVED="$HOME/Library/Developer/Xcode/DerivedData/bitview-install"
-LOG="${TMPDIR:-/tmp}/bitview-install.log"
+LOG=""
+unset CDPATH
 
 say() { printf '==> %s\n' "$1"; }
 die() {
@@ -37,6 +38,11 @@ while [ $# -gt 0 ]; do
         --uninstall) mode="uninstall" ;;
         --install-dir)
             [ $# -ge 2 ] || usage
+            case $2 in
+                '') die "--install-dir is empty." ;;
+                -*) die "--install-dir needs a folder, not '$2'." ;;
+                '~'*) die "--install-dir '$2' starts with ~, which was not expanded. Use \"\$HOME/...\" instead." ;;
+            esac
             install_dir=$2
             shift
             ;;
@@ -50,7 +56,14 @@ done
 
 # A relative --install-dir is relative to where the script was called from.
 case $install_dir in /*) ;; *) install_dir="$PWD/$install_dir" ;; esac
-app="${install_dir%/}/BitView.app"
+# The folder's real path: no '.', '..', links or trailing slash.
+set_app_path() {
+    if [ -d "$install_dir" ]; then
+        install_dir=$(cd -P "$install_dir" && pwd -P) || die "cannot open $install_dir."
+    fi
+    app="${install_dir%/}/BitView.app"
+}
+set_app_path
 cd "$(dirname "$0")/.."
 
 # Uses the Xcode in /Applications when the command line tools are selected instead, without sudo.
@@ -64,21 +77,33 @@ check_mac() {
     macos=$(sw_vers -productVersion)
     [ "${macos%%.*}" -ge 26 ] || die "BitView needs macOS 26 or later; this Mac has $macos. Update macOS in System Settings."
     xcode=$(xcodebuild -version 2>/dev/null | awk 'NR == 1 { print $2 }') || xcode=""
-    [ -n "$xcode" ] || die "Xcode is not installed. Install it from the App Store, open it once, then run this again."
+    local developer=${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null)}
+    [ -n "$xcode" ] || die "Xcode is not installed, or cannot run. Install it from the App Store, open it once, then run this again."
     [ "${xcode%%.*}" -ge 27 ] || die "BitView needs Xcode 27 or later; this Mac has $xcode. Update Xcode in the App Store."
     xcodebuild -license check >/dev/null 2>&1 ||
-        die "the Xcode licence is not accepted. The Mac's user has to run: sudo xcodebuild -license accept"
+        die "the Xcode licence is not accepted. The Mac's user has to run: sudo DEVELOPER_DIR=\"$developer\" xcodebuild -license accept"
     xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 ||
-        die "Xcode has not finished setting up. The Mac's user has to open Xcode once, or run: sudo xcodebuild -runFirstLaunch"
+        die "Xcode has not finished setting up. The Mac's user has to open Xcode once, or run: sudo DEVELOPER_DIR=\"$developer\" xcodebuild -runFirstLaunch"
     command -v xcodegen >/dev/null ||
         die "XcodeGen is not installed. With Homebrew: brew install xcodegen (Homebrew: https://brew.sh)"
     say "macOS $macos ($(uname -m)), Xcode $xcode, XcodeGen $(xcodegen --version | awk '{ print $NF }')"
 }
 
+# Compares each running BitView's executable with the installed one by file, not by text, so any
+# spelling of the folder is found.
 require_not_running() {
-    if pgrep -f "$app/Contents/MacOS/" >/dev/null; then
-        die "BitView is running from $app. Quit it, so nothing unsaved is lost, then run this again."
-    fi
+    local pid file
+    for pid in $(pgrep -x BitView); do
+        while IFS= read -r file; do
+            case $file in
+                n*/Contents/MacOS/BitView)
+                    if [ "${file#n}" -ef "$app/Contents/MacOS/BitView" ]; then
+                        die "BitView is running from $app. Quit it, so nothing unsaved is lost, then run this again."
+                    fi
+                    ;;
+            esac
+        done < <(/usr/sbin/lsof -a -p "$pid" -d txt -Fn 2>/dev/null)
+    done
 }
 
 # Never replace or delete something that is not BitView.
@@ -97,9 +122,24 @@ logged() { # what command...
     fi
 }
 
+# However the install ends, there is an app in place if there was one before.
+restore_and_clean() {
+    [ -n "$staging" ] || return 0
+    if [ -e "$staging/previous.app" ] && [ ! -e "$app" ]; then
+        if ! mv "$staging/previous.app" "$app"; then
+            printf 'error: the previous app is in %s/previous.app; move it back to %s.\n' "$staging" "$app" >&2
+            return 0
+        fi
+    fi
+    rm -rf "$staging"
+    staging=""
+}
+staging=""
+
 build_and_install() {
     check_mac
     [ -d "$install_dir" ] || mkdir -p "$install_dir" 2>/dev/null || die "cannot create $install_dir."
+    set_app_path
     [ -w "$install_dir" ] ||
         die "no permission to write to $install_dir. Use --install-dir \"\$HOME/Applications\" instead."
     if [ -e "$app" ]; then
@@ -107,7 +147,7 @@ build_and_install() {
         require_not_running
     fi
 
-    : >"$LOG"
+    LOG=$(mktemp "${TMPDIR:-/tmp}/bitview-install.XXXXXX") || die "cannot create a log file."
     say "generating the Xcode project"
     logged "xcodegen" xcodegen generate
     say "building (the first build downloads two packages from GitHub and takes several minutes)"
@@ -118,17 +158,17 @@ build_and_install() {
 
     say "installing $app"
     require_not_running
-    local staging="${install_dir%/}/.bitview-install.$$"
-    mkdir "$staging"
-    ditto "$built" "$staging/BitView.app" || { rm -rf "$staging"; die "could not copy the app to $install_dir."; }
+    staging=$(mktemp -d "${install_dir%/}/.bitview-install.XXXXXX") || die "could not write to $install_dir."
+    trap restore_and_clean EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+    ditto "$built" "$staging/BitView.app" || die "could not copy the app to $install_dir."
     if [ -e "$app" ]; then
-        mv "$app" "$staging/previous.app" || { rm -rf "$staging"; die "could not replace $app."; }
+        mv "$app" "$staging/previous.app" || die "could not replace $app."
     fi
-    if ! mv "$staging/BitView.app" "$app"; then
-        [ -e "$staging/previous.app" ] && mv "$staging/previous.app" "$app"
-        die "could not move the new app into place; the previous one, if any, is in $app or $staging."
-    fi
-    rm -rf "$staging"
+    mv "$staging/BitView.app" "$app" || die "could not move the new app into place."
+    restore_and_clean
+    trap - EXIT INT TERM HUP
 
     say "removing the build copy, so macOS does not open that one"
     "$LSREGISTER" -u "$built" >>"$LOG" 2>&1 || true
@@ -138,7 +178,7 @@ build_and_install() {
     logged "registering the app" "$LSREGISTER" -f "$app"
     logged "registering the Quick Look extension" pluginkit -a "$app/Contents/PlugIns/BitViewQuickLook.appex"
 
-    say "installed $app"
+    say "installed $app (build log: $LOG)"
 }
 
 set_default() {

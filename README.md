@@ -48,14 +48,16 @@ Rules:
 
 ### 1. Check the Mac
 
+The Xcode commands name Xcode in `/Applications`, so they work when the Command Line Tools are selected. If Xcode is somewhere else, use its path. `scripts/install.sh` prints the same commands when a check fails.
+
 | Check | Command | Needed | If it fails |
 |---|---|---|---|
 | macOS | `sw_vers -productVersion` | 26.0 or later | Stop. Tell the user to update macOS in System Settings. |
 | Chip | `uname -m` | `arm64` (Apple silicon) | Stop. BitView does not run on Intel Macs. |
-| Xcode | `xcodebuild -version` | 27 or later | If `/Applications/Xcode.app` exists, continue: the script uses it. Otherwise ask the user to install or update Xcode from the App Store and open it once. Command Line Tools alone are not enough. |
-| Xcode licence | `xcodebuild -license check` | exit status 0 | Ask the user to run `sudo xcodebuild -license accept`. Do not accept it for them. |
-| Xcode setup | `xcodebuild -checkFirstLaunchStatus` | exit status 0 | Ask the user to open Xcode once, or to run `sudo xcodebuild -runFirstLaunch`. |
-| XcodeGen | `command -v xcodegen` | a path | If `command -v brew` prints a path, run `brew install xcodegen`. |
+| Xcode | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version` | 27 or later | Ask the user to install or update Xcode from the App Store and open it once. Command Line Tools alone are not enough. |
+| Xcode licence | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -license check` | exit status 0 | Ask the user to run `sudo DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -license accept`. Do not accept it for them. |
+| Xcode setup | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -checkFirstLaunchStatus` | exit status 0 | Ask the user to open Xcode once, or to run `sudo DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -runFirstLaunch`. |
+| XcodeGen | `command -v xcodegen` | a path | If `command -v brew` prints a path, ask the user whether you may install it, then run `brew install xcodegen`. |
 | Homebrew | `command -v brew` | only when XcodeGen is missing | Ask the user to install it from <https://brew.sh>; its installer asks for their password. |
 
 The build also needs a few gigabytes of free space and, the first time, access to github.com to download two packages.
@@ -78,7 +80,7 @@ scripts/install.sh --check
 scripts/install.sh
 ```
 
-The second command builds BitView, copies it to `/Applications/BitView.app`, registers it and its Quick Look extension, and removes the build copy. It is safe to run again. It prints `error:` and stops with a non-zero status when something is wrong, and changes nothing in `/Applications` if the build fails. The full build log is in `$TMPDIR/bitview-install.log`.
+The second command builds BitView, copies it to `/Applications/BitView.app`, registers it and its Quick Look extension, and removes the build copy. It is safe to run again. It prints `error:` and stops with a non-zero status when something is wrong, and changes nothing in `/Applications` if the build fails. It prints where the full build log is.
 
 - If it says BitView is running, ask the user to save and quit it, then run it again.
 - If `/Applications` cannot be written, use `scripts/install.sh --install-dir "$HOME/Applications"`, and give the same option to every later command. Replace `/Applications` with that folder below.
@@ -93,7 +95,7 @@ pgrep -f /Applications/BitView.app/Contents/MacOS/ && echo running
 pluginkit -m -i com.ayequill.bitview.quicklook
 ```
 
-Expect `signature-ok`, a process number with `running`, and a line naming `com.ayequill.bitview.quicklook`. Tell the user a BitView window with this README should be on screen. Leave it open, or quit it with `osascript -e 'tell application id "com.ayequill.bitview" to quit'`.
+Expect `signature-ok`, a process number with `running`, and a line naming `com.ayequill.bitview.quicklook`. Tell the user a BitView window with this README should be on screen. Leave it open; if it has to close, ask the user to quit it.
 
 ### 5. Default app (ask first)
 
@@ -140,7 +142,7 @@ Settings and themes stay in `~/Library/Containers/com.ayequill.bitview`. Ask bef
 
 Do not retry blindly or change the source to get past an error. Tell the user which step failed, and offer to open an issue at <https://github.com/ayequill/bitview/issues> with:
 
-- the command and its `error:` lines, and the end of `$TMPDIR/bitview-install.log`;
+- the command and its `error:` lines, and the end of the build log it names;
 - the output of `sw_vers`, `uname -m`, `xcodebuild -version` and `xcodegen --version`;
 - the commit: `git -C ~/Developer/bitview rev-parse --short HEAD`.
 

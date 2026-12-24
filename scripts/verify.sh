@@ -122,6 +122,24 @@ check_licences() { # app
     [ "$checked" -ge 5 ] || fail "licences: only $checked found; dependency sources are read from $CHECKOUTS (run a full verify first)"
 }
 
+# The shipped app must not name the Mac or the person that built it. Reads the raw bytes of every
+# file, and file names and link targets.
+check_private_paths() { # app
+    local user hits
+    user=$(id -un)
+    hits=$({
+        LC_ALL=C grep -rlaF -e /Users/ -e "$user" "$1"
+        find "$1" -type l -exec readlink {} + | grep -F -e /Users/ -e "$user"
+        (cd "$1" && find . -print | grep -F -e "$user")
+    } 2>/dev/null)
+    if [ -z "$hits" ]; then
+        pass "no home-folder path or user name anywhere in the bundle"
+    else
+        fail "the bundle contains /Users/ or the user name:"
+        sed 's/^/        /' <<<"$hits"
+    fi
+}
+
 check_bundle() { # app
     section "bundle"
     if [ ! -d "$1" ]; then
@@ -140,6 +158,7 @@ check_bundle() { # app
     done < <(find "$1/Contents" -type d \( -name '*.appex' -o -name '*.xpc' \) -print0)
     check_linked_libraries "$1"
     check_fonts "the app bundle" "$1"
+    check_private_paths "$1"
     end_section
 }
 
@@ -237,12 +256,6 @@ run_logged() { # label log command...
 XCODE=(xcodebuild -project BitView.xcodeproj -scheme BitView -configuration Release
     -destination 'platform=macOS,arch=arm64')
 
-xcode() { # derived-data-name arguments...
-    local derived=$1
-    shift
-    "${XCODE[@]}" -derivedDataPath "build/$derived" "$@"
-}
-
 # Writes "<Target>/<Suite>/<test><TAB><result>" for every test case in the result bundle.
 test_results() {
     xcrun xcresulttool get test-results tests --path build/test.xcresult --compact | jq -r '
@@ -276,11 +289,6 @@ check_tests() {
     load_before=$(sysctl -n vm.loadavg)
     rm -rf build/test.xcresult
     # Release, so the performance tests measure optimised code. Serial, so they are not disturbed.
-    run_logged "copy sources for testing" build/logs/copy.log rsync -a --delete --exclude /.git --exclude /.scratch \
-        --exclude /build --exclude .build --exclude DerivedData --exclude '*.xcodeproj' ./ "$TEST_SOURCE/"
-    run_logged "generate test project" build/logs/generate-test.log xcodegen generate --spec "$TEST_SOURCE/project.yml"
-    end_section
-    local repository=$PWD
     cd "$TEST_SOURCE" || exit 1
     run_tests_limited "xcodebuild test" "$repository/build/logs/test.log" "${XCODE[@]}" -derivedDataPath "$TEST_DERIVED" \
         -resultBundlePath "$repository/build/test.xcresult" -parallel-testing-enabled NO ENABLE_TESTABILITY=YES test
@@ -351,15 +359,22 @@ check_features() {
     grep -oE 'PERFCPU [a-z0-9_]+ [0-9.]+' build/logs/test.log | sed 's/^/INFO  main-thread CPU ms: /'
 }
 
-# Records what was verified, if it is exactly a commit.
-stamp_verified() { # app
+# The commit a run counts for: HEAD, if the tree is clean; otherwise nothing.
+clean_head() {
     local changes
-    changes=$(git status --porcelain)
-    if [ -n "$changes" ]; then
-        printf 'INFO  uncommitted changes: scripts/make-dmg.sh will not package this build\n'
-        return
+    changes=$(git status --porcelain) || return
+    [ -n "$changes" ] || git rev-parse HEAD
+}
+
+# Records what was verified, only if the sources were the same commit from start to end.
+stamp_verified() { # app commit-at-start
+    if [ -z "$2" ]; then
+        printf 'INFO  uncommitted changes at the start: this run does not count for a release\n'
+    elif [ "$(clean_head)" != "$2" ]; then
+        printf 'INFO  the sources changed during the run: it does not count for a release\n'
+    else
+        printf '%s %s\n' "$2" "$(codesign -dvvv "$1" 2>&1 | awk -F= '/^CDHash=/ { print $2 }')" >build/release/verified
     fi
-    printf '%s %s\n' "$(git rev-parse HEAD)" "$(codesign -dvvv "$1" 2>&1 | awk -F= '/^CDHash=/ { print $2 }')" >build/release/verified
 }
 
 usage() {
@@ -390,15 +405,27 @@ fi
 # make-dmg.sh packages only the app this run passes.
 rm -f build/release/verified
 
+repository=$PWD
+started_at=$(clean_head)
+[ -n "$started_at" ] || printf 'INFO  the tree has uncommitted changes: this run does not count for a release\n'
+
 check_sources
 
+# The app and the tests are built from this one copy of the sources.
 section "project"
-run_logged "generate Xcode project" build/logs/generate.log xcodegen generate
-run_logged "generate 1 MB document" build/logs/large.log Fixtures/generate-large.sh
+run_logged "copy sources" build/logs/copy.log rsync -a --delete --exclude /.git --exclude /.scratch \
+    --exclude /build --exclude .build --exclude DerivedData --exclude '*.xcodeproj' ./ "$TEST_SOURCE/"
+end_section
+cd "$TEST_SOURCE" || exit 1
+run_logged "generate Xcode project" "$repository/build/logs/generate.log" xcodegen generate
+run_logged "generate 1 MB document" "$repository/build/logs/large.log" Fixtures/generate-large.sh
+cd "$repository" || exit 1
 end_section
 
 section "build"
-run_logged "Release build" build/logs/build.log xcode release build
+cd "$TEST_SOURCE" || exit 1
+run_logged "Release build" "$repository/build/logs/build.log" "${XCODE[@]}" -derivedDataPath "$repository/build/release" build
+cd "$repository" || exit 1
 end_section
 
 check_bundle "build/release/Build/Products/Release/BitView.app"
@@ -407,5 +434,5 @@ check_features
 check_licences "build/release/Build/Products/Release/BitView.app"
 end_section
 
-stamp_verified "build/release/Build/Products/Release/BitView.app"
+stamp_verified "build/release/Build/Products/Release/BitView.app" "$started_at"
 printf '\nverify: PASSED\n'

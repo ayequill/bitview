@@ -60,6 +60,8 @@ scroll-p95                     BitViewTests/PerformanceTests/testScrollStepP95
 incremental-equals-full-parse  QuoinCoreTests/IncrementalParseTests/testRandomEditsMatchAFullParse
 incremental-equals-full-list   QuoinCoreTests/IncrementalParseTests/testRandomEditsInALongListMatchAFullParse
 keystroke-work-is-constant     QuoinCoreTests/KeystrokeWorkTests/testWorkPerKeystrokeDoesNotGrowWithTheDocument
+nesting-random-stays-within    QuoinCoreTests/NestingLimitTests/testRandomNestingStaysWithinTheLimits
+nesting-lists-keep-16-levels   QuoinCoreTests/NestingLimitTests/testListsKeepSixteenLevelsWhateverTheIndent
 
 # Data loss: one line per test
 data-safety:typing-after-a-mid-word-save-is-still-unsaved BitViewTests/DataSafetyTests/typingAfterAMidWordSaveIsStillUnsaved

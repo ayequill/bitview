@@ -22,15 +22,21 @@ changes=$(git status --porcelain)
 read -r verified_commit verified_hash <"$STAMP"
 [ "$verified_commit" = "$(git rev-parse HEAD)" ] ||
     die "verification was for commit $verified_commit, not HEAD; run scripts/verify.sh again."
-[ -z "$(find "$APP" -name '*.debug.dylib' -o -name '__preview.dylib')" ] || die "$APP is a Debug build."
-codesign --verify --deep --strict "$APP" || die "the signature of $APP is not valid."
-hash=$(codesign -dvvv "$APP" 2>&1 | awk -F= '/^CDHash=/ { print $2 }')
-[ "$hash" = "$verified_hash" ] || die "$APP is not the app that was verified; run scripts/verify.sh again."
+# Check the copy that goes into the image, so a build running meanwhile cannot slip in.
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+app="$staging/BitView.app"
+ditto "$APP" "$app"
+
+[ -z "$(find "$app" -name '*.debug.dylib' -o -name '__preview.dylib')" ] || die "$app is a Debug build."
+codesign --verify --deep --strict "$app" || die "the signature of $app is not valid."
+hash=$(codesign -dvvv "$app" 2>&1 | awk -F= '/^CDHash=/ { print $2 }')
+[ "$hash" = "$verified_hash" ] || die "$app is not the app that was verified; run scripts/verify.sh again."
 
 # project.yml is the one place the version is set.
 version=$(awk -F '"' '/^ *MARKETING_VERSION:/ { print $2 }' project.yml)
 build=$(awk -F '"' '/^ *CURRENT_PROJECT_VERSION:/ { print $2 }' project.yml)
-for bundle in "$APP" "$APP/Contents/PlugIns/BitViewQuickLook.appex"; do
+for bundle in "$app" "$app/Contents/PlugIns/BitViewQuickLook.appex"; do
     found=$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")
     found_build=$(plutil -extract CFBundleVersion raw "$bundle/Contents/Info.plist")
     [ "$found ($found_build)" = "$version ($build)" ] ||
@@ -40,12 +46,9 @@ for bundle in "$APP" "$APP/Contents/PlugIns/BitViewQuickLook.appex"; do
 done
 
 # Exact entitlements, no web or network code, no fonts, licences included.
-scripts/verify.sh --app "$APP" || die "the bundle checks failed."
+scripts/verify.sh --app "$app" || die "the bundle checks failed."
 
 name="BitView-$version.dmg"
-staging=$(mktemp -d)
-trap 'rm -rf "$staging"' EXIT
-ditto "$APP" "$staging/BitView.app"
 ln -s /Applications "$staging/Applications"
 mkdir -p build/dist
 rm -f "build/dist/$name" "build/dist/$name.sha256"
