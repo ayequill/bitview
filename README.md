@@ -15,7 +15,9 @@ Help ▸ BitView Help lists the shortcuts and the theme format, and Help ▸ Ack
 
 ## Download
 
-Get `BitView-0.1.0.dmg` from the [latest release](https://github.com/ayequill/bitview/releases/latest). BitView needs macOS 26 or later on a Mac with Apple silicon (M1 or newer). It does not run on Intel Macs.
+BitView needs macOS 26 or later on a Mac with Apple silicon (M1 or newer). It does not run on Intel Macs.
+
+Get `BitView-0.1.0.dmg` from the [latest release](https://github.com/ayequill/bitview/releases/latest), then:
 
 1. Open the `.dmg` and drag BitView onto Applications.
 2. Open BitView from Applications. The first time, macOS says it cannot check the app and does not open it. Click **Done**.
@@ -23,6 +25,14 @@ Get `BitView-0.1.0.dmg` from the [latest release](https://github.com/ayequill/bi
 4. The warning appears again. If you are sure you want to open BitView, click **Open**.
 
 After that it opens like any other app. macOS shows the warning because Apple has not checked BitView, which needs a paid developer account that this project does not have. Apple describes these steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445). If you would rather not run an unchecked download, build it from source.
+
+### With Homebrew
+
+```sh
+brew install --cask ayequill/tap/bitview
+```
+
+Naming the cask in full tells Homebrew you trust it. The first launch needs the same Open Anyway steps. To upgrade, quit BitView, then run `brew update` and `brew upgrade --cask ayequill/tap/bitview`. To remove it, run `brew uninstall --cask ayequill/tap/bitview`; your settings are kept. If you already have a BitView that Homebrew did not install, the [tap's README](https://github.com/ayequill/homebrew-tap) says what to run.
 
 ## Build from source
 
@@ -167,7 +177,7 @@ It scans the sources and vendored packages for web and network code and bundled 
 
 The tests run from a copy of the sources in `~/Library/Developer/Xcode/DerivedData/bitview-verify-source`: tests run from Documents, Desktop or Downloads stop on a macOS permission dialog. If you run `xcodebuild test` yourself from one of those folders, expect that dialog.
 
-To package a release, commit, run `scripts/verify.sh`, then `scripts/make-dmg.sh`. It writes `build/dist/BitView-<version>.dmg` and its SHA-256 file, and refuses a Debug build, uncommitted changes or an app other than the one that passed. The version is set in `project.yml`.
+To package a release, commit, run `scripts/verify.sh`, then `scripts/make-dmg.sh`. It writes `build/dist/BitView-<version>.dmg` and its SHA-256 file, and refuses a Debug build, uncommitted changes or an app other than the one that passed. The version is set in `project.yml`. After each release, update the version and SHA-256 in `Casks/bitview.rb` in [ayequill/homebrew-tap](https://github.com/ayequill/homebrew-tap).
 
 To check only an installed copy:
 
