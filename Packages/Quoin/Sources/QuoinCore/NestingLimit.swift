@@ -1,42 +1,210 @@
+import Markdown
+import cmark_gfm
+import cmark_gfm_extensions
+
 /// swift-markdown turns cmark's tree into its own by recursion, one set of
 /// stack frames per level, as do the walks over the blocks afterwards. Nothing
 /// in cmark limits the depth, so a few dozen levels overflow the 544 KB stack
-/// of a background thread. Text nested too deeply therefore has its next
-/// opening mark hidden from cmark behind a control character, which it reads
-/// as a letter: the rest is plain text in the deepest level allowed. One byte
-/// stands for one byte, so no source offset moves, and `restore` puts the mark
-/// back in every string taken from the tree.
+/// of a background thread.
 ///
-/// Both limits are decided from nearby text only, so that a part of a document
-/// parsed alone is limited as the whole is.
+/// cmark's own parser does not recurse per level, so it reads the text first
+/// and the depth of its tree is measured. Where that is too great, the marks
+/// that nest are hidden from it behind control characters, which it reads as
+/// letters, and the tree is measured again. A block still too deep is taken
+/// out and shown as plain text. swift-markdown therefore only ever sees text
+/// whose measured depth is allowed. One byte stands for one byte, so no source
+/// offset moves, and `restore` puts the marks back in every string taken from
+/// the tree.
 enum NestingLimit {
-    /// Quotes and lists, counted per line: each `>`, each list marker, and one
-    /// for every two columns of indentation in front of them, which is the
-    /// least an enclosing list item can take.
-    static let containers = 16
-    /// Emphasis, strikethrough and bracket openers still open at one point, in
-    /// text that also has more closers than this: nothing nests without both.
+    /// Block quotes and list items around one another.
+    static let containers = 18
+    /// Emphasis, strikethrough, links and images around one another.
     static let inlines = 10
+
+    struct Parse {
+        var document: Markdown.Document
+        /// Marks are hidden, so strings from the tree need `restore`.
+        var hidden = false
+        /// Stretches of the input, by byte offset, that are not in `document`
+        /// and are to be shown as they are written.
+        var plain: [ByteRange] = []
+    }
+
+    static func parse(_ input: String) -> Parse {
+        guard mayExceed(input) else { return Parse(document: Markdown.Document(parsing: input)) }
+        var excess = measure(input)
+        guard !excess.isEmpty else { return Parse(document: Markdown.Document(parsing: input)) }
+
+        var bytes = Array(input.utf8)
+        let lines = lineStarts(bytes)
+        let hidden = hide(excess, in: &bytes, lines: lines)
+        var text = String(decoding: bytes, as: UTF8.self)
+        excess = measure(text)
+        var plain: [ByteRange] = []
+        // Each pass blanks more of the text, so this ends.
+        while !excess.isEmpty {
+            var blanked = false
+            for block in excess.blocks {
+                let start = lines[min(block.first, lines.count) - 1]
+                let end = block.last < lines.count ? lines[block.last] : bytes.count
+                var last = start
+                for index in start..<end where bytes[index] != 0x0A && bytes[index] != 0x0D {
+                    if bytes[index] != 0x20 {
+                        bytes[index] = 0x20
+                        blanked = true
+                        last = index + 1
+                    }
+                }
+                if last > start { plain.append(ByteRange(offset: start, length: last - start)) }
+            }
+            // Never hand swift-markdown a tree that is still too deep.
+            if !blanked {
+                plain = [ByteRange(offset: 0, length: bytes.count)]
+                text = ""
+                break
+            }
+            text = String(decoding: bytes, as: UTF8.self)
+            excess = measure(text)
+        }
+        plain.sort { $0.offset < $1.offset }
+        return Parse(document: Markdown.Document(parsing: text), hidden: hidden, plain: plain)
+    }
+
+    // MARK: - Measuring
+
+    /// Every level needs a mark of its own, so fewer marks than levels allowed
+    /// cannot be too deep, and need no measuring.
+    private static func mayExceed(_ input: String) -> Bool {
+        var container = 0, inline = 0
+        for byte in input.utf8 {
+            switch byte {
+            case UInt8(ascii: ">"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."), UInt8(ascii: ")"):
+                container += 1
+            case UInt8(ascii: "*"):
+                container += 1
+                inline += 1
+            case UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: "["):
+                inline += 1
+            default:
+                continue
+            }
+            if container > containers || inline > inlines { return true }
+        }
+        return false
+    }
+
+    /// Lines of the text, counted from 1.
+    private struct Lines: Hashable {
+        var first: Int
+        var last: Int
+    }
+
+    /// What is too deep in one parse.
+    private struct Excess {
+        /// The marker of every list item past the limit: line and byte column.
+        var items: [(line: Int, column: Int)] = []
+        /// Each outermost quote past the limit, with the quotes around it.
+        var quotes: [(lines: Lines, around: Int)] = []
+        /// Paragraphs, headings and tables with inlines past the limit.
+        var leaves: [Lines] = []
+        /// The top-level blocks holding any of the above, in order.
+        var blocks: [Lines] = []
+
+        var isEmpty: Bool { blocks.isEmpty }
+    }
+
+    private static func measure(_ text: String) -> Excess {
+        // As swift-markdown sets cmark up, so both read the same tree.
+        cmark_gfm_core_extensions_ensure_registered()
+        let parser = cmark_parser_new(CMARK_OPT_TABLE_SPANS | CMARK_OPT_SMART | CMARK_OPT_SOURCEPOS)
+        defer { cmark_parser_free(parser) }
+        for name in ["table", "strikethrough", "tasklist"] {
+            cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
+        }
+        var text = text
+        text.withUTF8 { bytes in
+            bytes.withMemoryRebound(to: CChar.self) { cmark_parser_feed(parser, $0.baseAddress, $0.count) }
+        }
+        let root = cmark_parser_finish(parser)
+        defer { cmark_node_free(root) }
+        let iterator = cmark_iter_new(root)
+        defer { cmark_iter_free(iterator) }
+
+        var excess = Excess()
+        var container = 0, quote = 0, inline = 0
+        var top = Lines(first: 1, last: 1), leaf = top
+        func lines(_ node: UnsafeMutablePointer<cmark_node>) -> Lines {
+            let first = max(1, Int(cmark_node_get_start_line(node)))
+            return Lines(first: first, last: max(first, Int(cmark_node_get_end_line(node))))
+        }
+        func tooDeep() {
+            if excess.blocks.last != top { excess.blocks.append(top) }
+        }
+        while true {
+            let event = cmark_iter_next(iterator)
+            guard event != CMARK_EVENT_DONE, let node = cmark_iter_get_node(iterator) else { break }
+            let type = cmark_node_get_type(node)
+            let entering = event == CMARK_EVENT_ENTER
+            // An empty quote, item or link holds nothing, but is left all the same.
+            let nests = cmark_node_first_child(node) != nil
+            if entering, cmark_node_parent(node) == root { top = lines(node) }
+            if type == CMARK_NODE_BLOCK_QUOTE || type == CMARK_NODE_ITEM {
+                let isQuote = type == CMARK_NODE_BLOCK_QUOTE
+                guard entering else {
+                    if nests {
+                        container -= 1
+                        if isQuote { quote -= 1 }
+                    }
+                    continue
+                }
+                if container + 1 > containers {
+                    tooDeep()
+                    if !isQuote {
+                        excess.items.append(
+                            (Int(cmark_node_get_start_line(node)), Int(cmark_node_get_start_column(node))))
+                    } else if container == containers {
+                        excess.quotes.append((lines(node), quote))
+                    }
+                }
+                if nests {
+                    container += 1
+                    if isQuote { quote += 1 }
+                }
+            } else if type.rawValue & UInt32(CMARK_NODE_TYPE_MASK) == UInt32(CMARK_NODE_TYPE_INLINE) {
+                guard nests else { continue }
+                guard entering else {
+                    inline -= 1
+                    continue
+                }
+                inline += 1
+                if inline > inlines {
+                    tooDeep()
+                    if excess.leaves.last != leaf { excess.leaves.append(leaf) }
+                }
+            } else if entering, inline == 0, type != CMARK_NODE_LIST,
+                      cmark_node_first_child(node).map({
+                          cmark_node_get_type($0).rawValue & UInt32(CMARK_NODE_TYPE_MASK)
+                              == UInt32(CMARK_NODE_TYPE_INLINE)
+                      }) == true {
+                // A paragraph, heading or table cell.
+                let parent = cmark_node_parent(node)
+                let row = parent.flatMap { cmark_node_parent($0) }
+                if type == CMARK_NODE_PARAGRAPH || type == CMARK_NODE_HEADING {
+                    leaf = lines(node)
+                } else if let row, let table = cmark_node_parent(row), table != root {
+                    leaf = lines(table)
+                } else if let row {
+                    leaf = lines(row)
+                }
+            }
+        }
+        return excess
+    }
+
+    // MARK: - Hiding
 
     private static let marks = Array(">-+*.)_~[".utf8)
     private static let firstPlaceholder: UInt8 = 0x0E
-
-    /// `input` with the marks that would nest too deeply hidden; nil if none.
-    static func apply(to input: String) -> String? {
-        var masked: [UInt8] = []
-        input.withUTF8Buffer { bytes in
-            var scanner = Scanner(bytes: bytes)
-            var start = 0
-            while start < bytes.count {
-                let end = SourceLines.contentEnd(from: start, in: bytes)
-                scanner.scan(from: start, to: end)
-                start = SourceLines.next(after: end, in: bytes)
-            }
-            scanner.endStretch()
-            masked = scanner.masked
-        }
-        return masked.isEmpty ? nil : String(decoding: masked, as: UTF8.self)
-    }
 
     static func restore(_ text: String) -> String {
         let placeholders = firstPlaceholder..<(firstPlaceholder + UInt8(marks.count))
@@ -46,218 +214,90 @@ enum NestingLimit {
         }, as: UTF8.self)
     }
 
-    private struct Scanner {
-        let bytes: UnsafeBufferPointer<UInt8>
-        /// A copy of `bytes`, made at the first mark hidden.
-        var masked: [UInt8] = []
-        // In the current stretch of text: openers not yet closed, every
-        // closer, and the openers past the limit.
-        private var stars = 0, underscores = 0, tildes = 0, brackets = 0
-        private var closers = 0
-        private var excess: [Int] = []
-
-        init(bytes: UnsafeBufferPointer<UInt8>) {
-            self.bytes = bytes
-        }
-
-        private var open: Int { stars + underscores + tildes + brackets }
-
-        private mutating func hide(_ index: Int) {
-            guard let mark = NestingLimit.marks.firstIndex(of: bytes[index]) else { return }
-            if masked.isEmpty { masked = Array(bytes) }
-            masked[index] = NestingLimit.firstPlaceholder + UInt8(mark)
-        }
-
-        mutating func endStretch() {
-            if closers > NestingLimit.inlines {
-                for index in excess { hide(index) }
+    private static func lineStarts(_ bytes: [UInt8]) -> [Int] {
+        bytes.withUnsafeBufferPointer { bytes in
+            var starts = [0]
+            var start = 0
+            while true {
+                start = SourceLines.next(after: start, in: bytes)
+                guard start < bytes.count else { return starts }
+                starts.append(start)
             }
-            excess.removeAll(keepingCapacity: true)
-            (stars, underscores, tildes, brackets, closers) = (0, 0, 0, 0, 0)
         }
+    }
 
-        private func isSpace(_ index: Int, _ end: Int) -> Bool {
-            index >= end || bytes[index] == 0x20 || bytes[index] == 0x09
+    /// True when anything was hidden.
+    private static func hide(_ excess: Excess, in bytes: inout [UInt8], lines: [Int]) -> Bool {
+        var hidden = false
+        func hide(_ index: Int) {
+            guard let mark = marks.firstIndex(of: bytes[index]) else { return }
+            bytes[index] = firstPlaceholder + UInt8(mark)
+            hidden = true
         }
-
-        /// Only `bytes[from]` and white space to the end of the line, three or
-        /// more times: a thematic break, not a row of list markers.
-        private func isBreak(from: Int, to end: Int) -> Bool {
-            let mark = bytes[from]
-            guard mark != UInt8(ascii: "+") else { return false }
-            var count = 0
-            for index in from..<end {
-                if bytes[index] == mark { count += 1 } else if !isSpace(index, end) { return false }
-            }
-            return count >= 3
+        func isSpace(_ index: Int) -> Bool {
+            index >= bytes.count || bytes[index] == 0x20 || bytes[index] == 0x09
+                || bytes[index] == 0x0A || bytes[index] == 0x0D
         }
-
         /// The last byte of the list marker at `index`, if there is one.
-        private func listMarker(at index: Int, _ end: Int) -> Int? {
+        func listMarker(at index: Int) -> Int? {
             var last = index
             switch bytes[index] {
             case UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "*"):
                 break
             case UInt8(ascii: "0")...UInt8(ascii: "9"):
-                while last < end, last - index < 9, bytes[last] &- UInt8(ascii: "0") < 10 { last += 1 }
-                guard last < end, bytes[last] == UInt8(ascii: ".") || bytes[last] == UInt8(ascii: ")")
-                else { return nil }
+                while last < bytes.count - 1, bytes[last] &- UInt8(ascii: "0") < 10 { last += 1 }
+                guard bytes[last] == UInt8(ascii: ".") || bytes[last] == UInt8(ascii: ")") else { return nil }
             default:
                 return nil
             }
-            return isSpace(last + 1, end) ? last : nil
+            return isSpace(last + 1) ? last : nil
         }
-
-        mutating func scan(from start: Int, to end: Int) {
-            var index = start
-            var depth = 0
-            var column = 0, indent = 0
-            var startsItem = false
-            // Containers.
+        /// Past the quote and list marks that start a line, calling `quote`
+        /// for each `>`.
+        func content(of line: Int, quote: (Int) -> Void = { _ in }) -> (start: Int, end: Int) {
+            var index = lines[line - 1]
+            let end = line < lines.count ? lines[line] : bytes.count
             while index < end {
-                let byte = bytes[index]
-                if byte == 0x20 || byte == 0x09 {
-                    let width = byte == 0x09 ? 4 - column % 4 : 1
-                    column += width
-                    indent += width
+                if bytes[index] == 0x20 || bytes[index] == 0x09 {
                     index += 1
-                    continue
-                }
-                if byte == UInt8(ascii: ">") {
-                    depth += indent / 2 + 1
-                    if depth > NestingLimit.containers {
-                        hide(index)
-                        break
-                    }
+                } else if bytes[index] == UInt8(ascii: ">") {
+                    quote(index)
                     index += 1
-                    column += 1
-                    // One space belongs to the marker.
-                    if index < end, bytes[index] == 0x20 {
-                        index += 1
-                        column += 1
-                    }
-                } else if let last = listMarker(at: index, end), !isBreak(from: index, to: end) {
-                    startsItem = true
-                    depth += indent / 2 + 1
-                    if depth > NestingLimit.containers {
-                        hide(last)
-                        break
-                    }
-                    column += last + 1 - index
+                } else if let last = listMarker(at: index) {
                     index = last + 1
-                    while index < end, bytes[index] == 0x20 || bytes[index] == 0x09 {
-                        column += bytes[index] == 0x09 ? 4 - column % 4 : 1
-                        index += 1
-                    }
                 } else {
                     break
                 }
-                indent = 0
             }
-            scanInlines(from: index, to: end, startsItem: startsItem)
+            return (index, end)
         }
 
-        private mutating func scanInlines(from start: Int, to end: Int, startsItem: Bool) {
-            guard start < end else { return endStretch() }
-            let first = bytes[start]
-            // Nothing inline runs from one list item, heading, table row or
-            // code fence into the next.
-            let heading = first == UInt8(ascii: "#")
-            if startsItem || heading || first == UInt8(ascii: "|") { endStretch() }
-            if first == UInt8(ascii: "`") || first == UInt8(ascii: "~"),
-               start + 2 < end, bytes[start + 1] == first, bytes[start + 2] == first {
-                return endStretch()
+        for item in excess.items where item.line >= 1 && item.line <= lines.count {
+            let index = lines[item.line - 1] + item.column - 1
+            if index >= 0, index < bytes.count, let last = listMarker(at: index) { hide(last) }
+        }
+        for quote in excess.quotes {
+            for line in quote.lines.first...min(quote.lines.last, lines.count) {
+                var count = 0
+                var found: Int?
+                _ = content(of: line) { index in
+                    if count == quote.around { found = index }
+                    count += 1
+                }
+                if let found { hide(found) }
             }
-            if first == UInt8(ascii: "*") || first == UInt8(ascii: "_"), isBreak(from: start, to: end) {
-                return endStretch()
-            }
-            var index = start
-            while index < end {
-                let byte = bytes[index]
-                switch byte {
-                case UInt8(ascii: "\\"):
-                    index += 2
-                case UInt8(ascii: "`"):
-                    index = afterCodeSpan(at: index, end)
-                case UInt8(ascii: "["):
-                    if open < NestingLimit.inlines { brackets += 1 } else { excess.append(index) }
-                    index += 1
-                case UInt8(ascii: "]"):
-                    closers += 1
-                    if brackets > 0 { brackets -= 1 }
-                    index += 1
-                case UInt8(ascii: "*"), UInt8(ascii: "_"), UInt8(ascii: "~"):
-                    var after = index + 1
-                    while after < end, bytes[after] == byte { after += 1 }
-                    delimiters(byte, index..<after, line: start, end)
-                    index = after
-                default:
-                    index += 1
+        }
+        for leaf in excess.leaves {
+            for line in leaf.first...min(leaf.last, lines.count) {
+                let content = content(of: line)
+                for index in content.start..<content.end {
+                    switch bytes[index] {
+                    case UInt8(ascii: "*"), UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: "["): hide(index)
+                    default: break
+                    }
                 }
             }
-            if heading { endStretch() }
         }
-
-        /// Past the closing backticks on this line, or past the opening ones.
-        private func afterCodeSpan(at start: Int, _ end: Int) -> Int {
-            var index = start
-            while index < end, bytes[index] == UInt8(ascii: "`") { index += 1 }
-            let opening = index - start
-            let content = index
-            while index < end {
-                guard bytes[index] == UInt8(ascii: "`") else {
-                    index += 1
-                    continue
-                }
-                let run = index
-                while index < end, bytes[index] == UInt8(ascii: "`") { index += 1 }
-                if index - run == opening { return index }
-            }
-            return content
-        }
-
-        private mutating func delimiters(_ mark: UInt8, _ run: Range<Int>, line: Int, _ end: Int) {
-            // Three or more tildes are never strikethrough.
-            if mark == UInt8(ascii: "~"), run.count > 2 { return }
-            func isPunctuation(_ index: Int) -> Bool {
-                let byte = bytes[index]
-                return (0x21...0x2F).contains(byte) || (0x3A...0x40).contains(byte)
-                    || (0x5B...0x60).contains(byte) || (0x7B...0x7E).contains(byte)
-            }
-            let spaceBefore = run.lowerBound == line || isSpace(run.lowerBound - 1, end)
-            let spaceAfter = isSpace(run.upperBound, end)
-            let punctuationBefore = !spaceBefore && isPunctuation(run.lowerBound - 1)
-            let punctuationAfter = !spaceAfter && isPunctuation(run.upperBound)
-            let left = !spaceAfter && (!punctuationAfter || spaceBefore || punctuationBefore)
-            let right = !spaceBefore && (!punctuationBefore || spaceAfter || punctuationAfter)
-            let underscore = mark == UInt8(ascii: "_")
-            let canOpen = left && (!underscore || !right || punctuationBefore)
-            let canClose = right && (!underscore || !left || punctuationAfter)
-
-            var count = mark == UInt8(ascii: "*") ? stars : underscore ? underscores : tildes
-            var length = run.count
-            var total = open
-            if canClose {
-                closers += length
-                let closed = min(count, length)
-                count -= closed
-                total -= closed
-                length -= closed
-            }
-            if canOpen, length > 0 {
-                if total + length <= NestingLimit.inlines {
-                    count += length
-                } else {
-                    excess.append(contentsOf: run)
-                }
-            }
-            if mark == UInt8(ascii: "*") {
-                stars = count
-            } else if underscore {
-                underscores = count
-            } else {
-                tildes = count
-            }
-        }
+        return hidden
     }
 }

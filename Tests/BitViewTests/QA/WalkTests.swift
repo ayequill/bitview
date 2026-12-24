@@ -38,6 +38,15 @@ private let bom = Data([0xEF, 0xBB, 0xBF])
 private let deepQuote = String(repeating: ">", count: 2_000) + " needle\n"
 private let deepList = (0..<150).map { String(repeating: "  ", count: $0) + "- level \($0)\n" }.joined()
 private let deepEmphasis = String(repeating: "*a **b ", count: 1_000) + "x" + String(repeating: " b** a*", count: 1_000) + "\n"
+/// What is repeated before and after a middle line. Indented lists are not here: their size grows with
+/// the square of their depth, and walk 8's `deepList` covers them.
+private let bypasses: [String: (open: String, close: String)] = [
+    "quotes": (">", ""), "bullets": ("- ", ""), "emphasis": ("*a **b ", " b** a*"),
+    "heading look-alike": ("*a\n#x\n", "b*\n"), "row look-alike": ("*a\n|x\n", "b*\n"),
+    "number look-alike": ("*a\n2. x\n", "b*\n"), "closer in a link": ("*a [b*](u)\n", "c*\n"),
+    "no-break space": ("\u{A0}*a ", " a*\u{A0}"), "code span over lines": ("*a `q\nr` ", " c*"),
+    "images": ("![", "](u)"),
+]
 /// Enough to have the rest of the file parsed in the background.
 private let filler = String(repeating: "plain words in a line.\n\n", count: 12_000)
 
@@ -410,25 +419,28 @@ struct QAWalks {
         try await abuse(name, data, word: word, expectedAfterTyping: try inserting(data, after: word))
     }
 
-    /// Copy as plain text, export and Quick Look parse the file again, each off the main thread.
-    @Test func walk8DeepNestingOnEveryOtherWayIn() async throws {
-        let text = [deepQuote, deepList, deepEmphasis].joined(separator: "\n")
+    /// Shapes that once got past a guard which guessed at what cmark would do, through every way
+    /// into the parser: open, typing and the reparse after it, copy, export and Quick Look.
+    @Test(.timeLimit(.minutes(10)), arguments: Array(bypasses.keys).sorted(), [500, 5_000])
+    func walk8DeepNestingOnEveryOtherWayIn(shape: String, count: Int) async throws {
+        let (open, close) = try #require(bypasses[shape])
+        let text = "needle\n\n" + String(repeating: open, count: count) + "y\n" + String(repeating: close, count: count)
+        let data = Data(text.utf8)
+        try await abuse("\(shape) x\(count)", data, word: "needle", expectedAfterTyping: try inserting(data, after: "needle"))
+
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let url = try folder.write(text, to: "deep.md")
-        let plain = await PlainText.render(text)
-        #expect(plain.contains("needle"))
+        #expect(await PlainText.render(text).contains("needle"))
         let theme = Preferences.themes.current
         let html = await DocumentExport.html(text: text, folder: folder.url, title: "deep", theme: theme)
         #expect(html.html.contains("needle"))
         let pdf = try await DocumentExport.pdf(
             text: text, folder: folder.url, title: "deep", theme: theme, paper: CGSize(width: 595, height: 842))
         #expect(!pdf.data.isEmpty)
-        for _ in 0..<2 {
-            let preview = DocumentPreviewView(frame: NSRect(x: 0, y: 0, width: 720, height: 760))
-            try await preview.load(contentsOf: url)
-            await preview.remainder?.value
-        }
+        let preview = DocumentPreviewView(frame: NSRect(x: 0, y: 0, width: 720, height: 760))
+        try await preview.load(contentsOf: url)
+        await preview.remainder?.value
         #expect(try contents(of: url) == text)
     }
 

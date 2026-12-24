@@ -22,7 +22,7 @@
 - `DocumentSession` is a main-actor class over text. It never reads, writes or watches a file; it keeps undo history, the file's line ending and task toggles.
 - A display formula is masked rather than cut out before cmark, so links and footnotes keep working in a document that has one.
 - Lone-CR line endings are counted as line endings.
-- `NestingLimit.swift`: quotes and lists nested deeper than 16 levels, and very deep emphasis or links, are shown as plain text, because cmark's converter recurses once per level and can overflow the stack.
+- `NestingLimit.swift`: cmark parses first and the depth of its tree is measured, because swift-markdown converts it by recursion and can overflow the stack. Quotes and list items past 18 levels, and emphasis, links and images past 10, are shown as plain text. `QuoinCore` therefore depends on `swift-cmark` directly.
 - Fixes: a block no longer overlaps the next one after a setext heading; a one-word footnote definition is a footnote, not a link definition; link definitions no longer move footnote numbering or ranges.
 - Removed: CriticMarkup suggestions, the review metadata block, `==highlight==`, `[TOC]`; the library, scratch, window-state, file-watching and autosave code; text exporters, word counting, search index, preview bounding and other unused helpers.
 

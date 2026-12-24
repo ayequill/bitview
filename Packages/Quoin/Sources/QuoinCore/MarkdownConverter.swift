@@ -134,10 +134,11 @@ public enum MarkdownConverter {
         let noteInput = maskingNotes(in: parseInput)
         builder.hasMaskedColons = noteInput != nil
         var document: Markdown.Document
+        var plain: [ByteRange]
         while true {
             let base = noteInput ?? parseInput
             let input = spans.isEmpty ? base : masking(spans, in: base)
-            document = builder.parse(input)
+            (document, plain) = builder.parse(input)
             if spans.isEmpty { break }
             // A span cmark reads as part of something else is not claimed.
             let lines = LineIndex(source: input)
@@ -150,6 +151,12 @@ public enum MarkdownConverter {
         }
         for span in spans { builder.formulas[baseOffset + span.range.offset] = span.latex }
         blocks.append(contentsOf: builder.convert(children: document.children))
+        if !plain.isEmpty {
+            for range in plain {
+                blocks.append(builder.plainBlock(ByteRange(offset: baseOffset + range.offset, length: range.length)))
+            }
+            blocks.sort { $0.range.offset < $1.range.offset }
+        }
         source.withUTF8Buffer { bytes in
             // cmark can end a setext heading past the line the next block
             // starts on.
@@ -516,10 +523,27 @@ public enum MarkdownConverter {
         // MARK: Identity
 
         /// The only way into swift-markdown, which must not see deep nesting.
-        mutating func parse(_ input: String) -> Markdown.Document {
-            guard let limited = NestingLimit.apply(to: input) else { return Markdown.Document(parsing: input) }
-            hasHiddenMarks = true
-            return Markdown.Document(parsing: limited)
+        /// `plain` are the stretches of `input` it was not given.
+        mutating func parse(_ input: String) -> (document: Markdown.Document, plain: [ByteRange]) {
+            let parse = NestingLimit.parse(input)
+            if parse.hidden { hasHiddenMarks = true }
+            return (parse.document, parse.plain)
+        }
+
+        /// Text nested too deeply to be read, as it is written.
+        static func plainInlines(_ text: String) -> [Inline] {
+            var inlines: [Inline] = []
+            for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+                if !inlines.isEmpty { inlines.append(.softBreak) }
+                inlines.append(.text(String(line)))
+            }
+            return inlines
+        }
+
+        mutating func plainBlock(_ range: ByteRange) -> Block {
+            stats.paragraphCount += 1
+            let text = source.substring(in: range) ?? ""
+            return makeBlock(kind: .paragraph(inlines: Self.plainInlines(text)), range: range)
         }
 
         func restored(_ text: String) -> String {
@@ -699,9 +723,13 @@ public enum MarkdownConverter {
 
         private mutating func addFootnoteDefinitions(_ slice: String, lines: [ByteRange], range: ByteRange) {
             for (index, definition) in FootnoteCollector.parseDefinitions(slice).enumerated() {
-                let fragment = parse(definition.content)
+                let (fragment, plain) = parse(definition.content)
                 var blocks: [Block] = []
-                for child in fragment.children {
+                if !plain.isEmpty {
+                    blocks.append(makeBlock(
+                        kind: .paragraph(inlines: Self.plainInlines(definition.content)), range: range))
+                }
+                for child in plain.isEmpty ? Array(fragment.children) : [] {
                     if let para = child as? Markdown.Paragraph {
                         let inlines = postProcess(convertInlines(para.children))
                         blocks.append(makeBlock(kind: .paragraph(inlines: inlines), range: range))
@@ -792,8 +820,9 @@ public enum MarkdownConverter {
                     // "a $x$ b" into "a$x$b". Re-attach them.
                     result.append(contentsOf: boundaryWhitespace(text.prefix(
                         while: { $0 == " " || $0 == "\t" || $0 == "\n" })))
-                    let fragment = parse(text)
-                    for child in fragment.children {
+                    let (fragment, plain) = parse(text)
+                    if !plain.isEmpty { result.append(contentsOf: Self.plainInlines(text)) }
+                    for child in plain.isEmpty ? Array(fragment.children) : [] {
                         if let para = child as? Markdown.Paragraph {
                             result.append(contentsOf: convertInlines(para.children))
                         } else {

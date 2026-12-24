@@ -11,7 +11,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0"),
-        // Not used directly: listed to pin the parser swift-markdown wraps.
+        // The parser swift-markdown wraps, pinned here.
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
         // MermaidKit, vendored to patch its diagram colours.
         .package(path: "../MermaidKit"),
@@ -24,6 +24,9 @@ let package = Package(
             name: "QuoinCore",
             dependencies: [
                 .product(name: "Markdown", package: "swift-markdown"),
+                // The parser inside it, to measure nesting before it converts.
+                .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
                 .product(name: "MermaidLayout", package: "MermaidKit"),
                 .product(name: "VinculumLayout", package: "Vinculum"),
             ],
