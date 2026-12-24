@@ -436,11 +436,12 @@ An animation in progress ends immediately when a key is pressed.
 
 ## 15. Icon
 
-A `#` made of white strips on non-photo blue. The space in the middle is filled with ink: one block open, the rest of the page untouched.
+Three lines of a page beside a blue margin. Only the middle line is ink, and only it has its mark in the margin: one block active, the rest of the page untouched.
+
+The app is built from `App/Resources/AppIcon.icon`, a layered Icon Composer file with light, dark and tinted colours. macOS adds the rounded shape and the glass. Markdown files use the same icon.
 
 | File | Use |
 |---|---|
-| `icon/icon-1024.png` | Finished icon, 1024 × 1024, 824 body with the standard transparent margin. For an asset catalogue |
-| `icon/icon-fullbleed-1024.png` | The same art filling the square, for tools that apply the macOS shape themselves |
-| `icon/icon.svg`, `icon/icon-fullbleed.svg` | Sources |
-| `icon/layers/` | Board, cell and hash as separate layers for Icon Composer |
+| `icon/icon-light.png`, `icon-dark.png`, `icon-tinted.png`, `icon-tinted-light.png` | Finished icon, 1024 × 1024, 824 body with the standard transparent margin. The tint colour is a sample; macOS applies the user's own |
+| `icon/icon-light.svg`, `icon-dark.svg`, `icon-tinted.svg` | Flat drawings filling the square, without shape or glass |
+| `icon/layers/` | Margin, page, and lines with the mark, as separate layers in each appearance |
