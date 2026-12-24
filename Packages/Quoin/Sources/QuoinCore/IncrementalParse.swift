@@ -62,6 +62,9 @@ private struct Incremental {
 
     mutating func document() -> QuoinDocument? {
         guard !previous.blocks.isEmpty, previous.hasOrderedBlocks else { return nil }
+        // Where macros reach the document's limit, what one formula becomes
+        // depends on all those before it: only a full parse knows.
+        guard previous.stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return nil }
         return previous.source.withUTF8Buffer { old in
             source.withUTF8Buffer { new in
                 guard frontMatterUnaffected(new) else { return nil }
@@ -492,6 +495,7 @@ private struct Incremental {
         var stats = previous.stats
         stats.add(new.stats)
         stats.subtract(old.stats)
+        guard stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return nil }
         // Both ends of a window are line boundaries, so no character spans them.
         func characters(_ bytes: SourceLines.Bytes, _ end: Int) -> Int {
             String(decoding: UnsafeBufferPointer(rebasing: bytes[window.start..<end]), as: UTF8.self).count
@@ -509,7 +513,7 @@ extension DocumentStats {
     /// The counters that add up over parts of a document.
     private static var additive: [WritableKeyPath<DocumentStats, Int>] {
         [\.headingCount, \.paragraphCount, \.linkCount, \.imageCount, \.codeBlockCount,
-         \.tableCount, \.mathCount, \.diagramCount, \.taskTotal, \.taskDone]
+         \.tableCount, \.mathCount, \.diagramCount, \.taskTotal, \.taskDone, \.expandedMacroBytes]
     }
 
     mutating func add(_ other: DocumentStats) {

@@ -248,6 +248,49 @@ final class HostileInputTests: XCTestCase {
         _ = DocumentExporters.html(markdown: markdown, folder: sampleFolder, title: "t", theme: Theme.builtIn[0])
     }
 
+    func testLargeOrdinaryDiagramAndDerivationAreDrawn() {
+        let diagram = "flowchart TD\n" + (0..<150).map {
+            "    n\($0)[Read the file] -->|then it is| n\($0 + 1)[Check every line]\n"
+        }.joined()
+        XCTAssertTrue(EngineLimits.drawsDiagram(diagram))
+        XCTAssertNotNil(renderer().diagramPicture(diagram), "150 edges")
+        let derivation = "\\begin{aligned}\n" + repeated(
+            "f(x) &= \\frac{a_1 x^2 + b}{\\sqrt{c}} - \\sum_{i=0}^{n} y_i \\\\\n", 60) + "\\end{aligned}"
+        XCTAssertTrue(EngineLimits.drawsFormula(derivation))
+        XCTAssertNotNil(renderer().formulaPicture(derivation), "60 lines")
+    }
+
+    /// One formula is bounded by `EngineLimits`; macros multiply over a whole
+    /// document, so what they expand into has a limit of its own. HTML export is
+    /// left out of the second: it outlines every glyph of the formulas that are
+    /// drawn, which is bounded but takes far longer than this suite may.
+    func testMacrosAreBoundedOverADocument() {
+        let often = "$\\def\\a{\(repeated("x", 19_000))}$ " + repeated("$\\a$ ", 10_000) + "\n"
+        let large = "$\\def\\a{\(repeated("x+", 1_990))}$\n\n"
+            + (0..<500).map { "$$\n\\a + \($0)\n$$\n\n" }.joined()
+        for (name, markdown) in [("used ten thousand times", often), ("drawn at the limit on every use", large)] {
+            let document = MarkdownConverter.parse(markdown)
+            let bytes = document.blocks.reduce(0) { total, block in
+                switch block.kind {
+                case .mathBlock(let latex): total + latex.utf8.count
+                case .paragraph(let inlines): total + inlines.reduce(0) {
+                    if case .math(let latex) = $1 { $0 + latex.utf8.count } else { $0 }
+                }
+                default: total
+                }
+            }
+            // The formulas as written, and no more than the limit on top.
+            XCTAssertLessThan(bytes, EngineLimits.expandedBytes + markdown.utf8.count, name)
+            let page = renderer().render(document).attributed
+            page.enumerateAttribute(.attachment, in: NSRange(location: 0, length: page.length)) { value, _, _ in
+                _ = (value as? NSTextAttachment)?.image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }
+            XCTAssertLessThan(page.length, 2 * EngineLimits.expandedBytes, name)
+        }
+    }
+
+    private func repeated(_ text: String, _ count: Int) -> String { String(repeating: text, count: count) }
+
     func testHostileInputNeitherOverflowsNorStalls() {
         let environment = ProcessInfo.processInfo.environment
         let first = environment["HOSTILE_FROM"].flatMap(Int.init) ?? 0

@@ -479,11 +479,25 @@ public enum MarkdownConverter {
         /// regardless of whether its definition came earlier or later.
         var macroTable = MathMacroTable()
 
-        /// Expands math latex with the document's macros. A definition-ONLY
-        /// block keeps its raw source so the renderer can show a "macros
-        /// defined" chip instead of an empty box; everything else expands.
-        func expandMathBlock(_ raw: String) -> String {
-            MathMacros.isDefinitionOnly(raw, table: macroTable) ? raw : MathMacros.expand(raw, with: macroTable)
+        /// Expands math latex with the document's macros. A formula too long to
+        /// be drawn once expanded, or past what the document may expand in all,
+        /// is left as written.
+        mutating func expanded(_ latex: String) -> String {
+            guard stats.expandedMacroBytes <= EngineLimits.expandedBytes else { return latex }
+            let result = MathMacros.expand(latex, with: macroTable)
+            guard result != latex else { return latex }
+            stats.expandedMacroBytes += result.utf8.count
+            return result.utf8.count <= EngineLimits.formulaBytes
+                && stats.expandedMacroBytes <= EngineLimits.expandedBytes ? result : latex
+        }
+
+        /// As `expanded`, but a definition-ONLY block keeps its raw source so
+        /// the renderer can show a "macros defined" chip, not an empty box.
+        mutating func expandMathBlock(_ raw: String) -> String {
+            let result = expanded(raw)
+            let definitionOnly = result.allSatisfy(\.isWhitespace)
+                && ["\\newcommand", "\\def", "\\renewcommand"].contains(where: raw.contains)
+            return definitionOnly ? raw : result
         }
 
         init(source: String, parseInput: String, baseOffset: Int) {
@@ -812,7 +826,7 @@ public enum MarkdownConverter {
                 switch segment {
                 case .inlineMath(let latex), .displayMath(let latex):
                     stats.mathCount += 1
-                    result.append(.math(latex: MathMacros.expand(latex, with: macroTable)))
+                    result.append(.math(latex: expanded(latex)))
                 case .text(let text):
                     // cmark trims a fragment's leading/trailing whitespace,
                     // but these segments are MID-PARAGRAPH boundaries (text
@@ -987,7 +1001,7 @@ public enum MarkdownConverter {
                         result.append(.text(t))
                     case .inlineMath(let latex), .displayMath(let latex):
                         stats.mathCount += 1
-                        result.append(.math(latex: MathMacros.expand(latex, with: macroTable)))
+                        result.append(.math(latex: expanded(latex)))
                     }
                 }
             }

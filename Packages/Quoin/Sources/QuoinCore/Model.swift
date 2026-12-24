@@ -221,6 +221,9 @@ public struct DocumentStats: Hashable, Sendable {
     public var taskTotal = 0
     public var taskDone = 0
     public var footnoteCount = 0
+    /// Bytes that macro expansion made. Past `EngineLimits.expandedBytes` the
+    /// formulas that follow are left as written.
+    var expandedMacroBytes = 0
 
     public init() {}
 }

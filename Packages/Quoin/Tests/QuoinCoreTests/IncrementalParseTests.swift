@@ -220,6 +220,35 @@ final class IncrementalParseTests: XCTestCase {
         }
     }
 
+    /// The macro limit counts over the whole document, so an edit near it must
+    /// give what a full parse gives, from below it, across it and above.
+    func testEditsAroundTheExpansionLimitMatchAFullParse() throws {
+        let body = String(repeating: "x", count: 9_000)
+        let limit = EngineLimits.expandedBytes / body.count
+        for uses in [limit - 1, limit, limit + 3] {
+            var document = MarkdownConverter.parse(
+                "$\\def\\a{\(body)}$\n\n" + String(repeating: "A $\\a$ use.\n\n", count: uses) + "tail\n")
+            for text in [" $\\a$", " word", " $\\a$"] {
+                for offset in [document.source.utf8.count - 1, document.source.utf8.count - 100] {
+                    let at = document.source.utf8.prefix(offset).lastIndex(of: UInt8(ascii: "\n"))!
+                    let edit = SourceEdit(
+                        range: ByteRange(offset: document.source.utf8.distance(from: document.source.startIndex, to: at),
+                                         length: 0),
+                        replacement: text)
+                    document = try MarkdownConverter.parseAfterEdit(previous: document, edit: edit).document
+                    let full = MarkdownConverter.parse(document.source)
+                    XCTAssertEqual(document.blocks, full.blocks, "\(uses) uses, \(text)")
+                    XCTAssertEqual(document.stats, full.stats, "\(uses) uses, \(text)")
+                }
+            }
+            let expandedBytes = document.blocks.reduce(0) { total, block in
+                guard case .paragraph(let inlines) = block.kind else { return total }
+                return total + inlines.reduce(0) { if case .math(let latex) = $1 { $0 + latex.utf8.count } else { $0 } }
+            }
+            XCTAssertLessThanOrEqual(expandedBytes, EngineLimits.expandedBytes + 100 * uses)
+        }
+    }
+
     /// Fixed, so a failure repeats. Set QUOIN_FUZZ_SEED to look elsewhere.
     private var first: UInt64 {
         ProcessInfo.processInfo.environment["QUOIN_FUZZ_SEED"].flatMap { UInt64($0) } ?? 0
